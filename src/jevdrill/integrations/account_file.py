@@ -8,6 +8,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from math import isfinite
 from pathlib import Path
 from time import monotonic
 from typing import Any
@@ -24,27 +25,39 @@ class AccountFileRefused(OSError):
 
 
 def _before_deadline[T](work: Callable[[], T], deadline: float) -> T:
-    if monotonic() >= deadline:
-        raise TimeoutError("account file deadline expired")
-
-    result: queue.Queue[tuple[T] | BaseException] = queue.Queue()
-
-    def run() -> None:
-        try:
-            result.put((work(),))
-        except BaseException as error:  # noqa: BLE001 - relay to the caller.
-            result.put(error)
-
-    threading.Thread(target=run, daemon=True).start()
     try:
-        outcome = result.get(timeout=max(0, deadline - monotonic()))
-    except queue.Empty:
-        raise TimeoutError("account file deadline expired") from None
-    if monotonic() >= deadline:
-        raise TimeoutError("account file deadline expired")
-    if isinstance(outcome, BaseException):
+        if not isfinite(deadline):
+            raise ValueError("deadline must be finite")
+        if monotonic() >= deadline:
+            raise TimeoutError("account file deadline expired")
+
+        result: queue.Queue[tuple[T] | BaseException] = queue.Queue()
+
+        def run() -> None:
+            try:
+                result.put((work(),))
+            except BaseException as error:  # noqa: BLE001 - relay to the caller.
+                result.put(error)
+
+        threading.Thread(target=run, daemon=True).start()
+        try:
+            outcome: tuple[T] | BaseException | None = result.get(
+                timeout=max(0, deadline - monotonic())
+            )
+        except queue.Empty:
+            outcome = TimeoutError("account file deadline expired")
+        if monotonic() >= deadline:
+            outcome = TimeoutError("account file deadline expired")
+    except OSError, KeyboardInterrupt, SystemExit:
+        raise
+    except BaseException:  # noqa: BLE001 - discard details before reporting the error.
+        outcome = None
+
+    if isinstance(outcome, OSError):
         raise outcome
-    return outcome[0]
+    if isinstance(outcome, tuple):
+        return outcome[0]
+    raise OSError("account file operation failed")
 
 
 if sys.platform == "win32":
@@ -167,14 +180,17 @@ if sys.platform == "win32":
 def _data_folder() -> Path:
     try:
         if sys.platform == "win32":
-            return _windows_profile() / "AppData" / "Local" / "jevdrill"
-        if sys.platform in {"linux", "darwin"}:
+            home = _windows_profile()
+            if home.is_absolute():
+                return home / "AppData" / "Local" / "jevdrill"
+        elif sys.platform in {"linux", "darwin"}:
             import pwd
 
             home = Path(pwd.getpwuid(os.getuid()).pw_dir)
-            if sys.platform == "darwin":
-                return home / "Library" / "Application Support" / "jevdrill"
-            return home / ".local" / "share" / "jevdrill"
+            if home.is_absolute():
+                if sys.platform == "darwin":
+                    return home / "Library" / "Application Support" / "jevdrill"
+                return home / ".local" / "share" / "jevdrill"
     except KeyError, OSError:
         pass
     raise OSError("account data folder unavailable")
@@ -236,7 +252,7 @@ def _invalid_json_constant(value: str) -> Any:
 
 
 def _read_json(name: str, folder: Path | None) -> dict[str, Any]:
-    if name in {"", ".", ".."} or any(char in name for char in "/\\\0"):
+    if name in {"", ".", ".."} or any(char in name for char in "/:\\\0"):
         raise AccountFileRefused("account file refused")
     if sys.platform == "win32" and os.path.isreserved(name):
         raise AccountFileRefused("account file refused")

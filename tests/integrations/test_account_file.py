@@ -6,6 +6,7 @@ import sys
 import threading
 from pathlib import Path
 from time import monotonic
+from types import SimpleNamespace
 
 import pytest
 
@@ -80,7 +81,9 @@ def test_refuses_invalid_content_without_reported_path_or_data(folder: Path, dat
         _read(folder)
 
 
-@pytest.mark.parametrize("name", ["", ".", "..", "../entry.json", "data/entry.json", "a\0b"])
+@pytest.mark.parametrize(
+    "name", ["", ".", "..", "../entry.json", "data/entry.json", "D:entry.json", "a\0b"]
+)
 def test_refuses_a_name_that_is_not_one_component(folder: Path, name: str) -> None:
     with pytest.raises(account_file.AccountFileRefused):
         _read(folder, name)
@@ -162,8 +165,13 @@ def test_refuses_file_and_folder_symlinks(folder: Path) -> None:
     with pytest.raises(account_file.AccountFileRefused):
         _read(folder)
 
+    valid_folder = folder.parent / "valid-data"
+    valid_folder.mkdir(mode=0o700)
+    _write(valid_folder / _NAME)
+    assert _read(valid_folder) == {}
+
     folder_link = folder.parent / "linked-data"
-    folder_link.symlink_to(folder, target_is_directory=True)
+    folder_link.symlink_to(valid_folder, target_is_directory=True)
     with pytest.raises(account_file.AccountFileRefused):
         _read(folder_link)
 
@@ -188,16 +196,21 @@ def test_refuses_windows_file_replaced_between_stat_and_open(
     _write(path)
     _write(replacement)
     original_stat = os.stat
+    replaced = False
 
     def stat_then_replace(target: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        nonlocal replaced
         info = original_stat(target, follow_symlinks=follow_symlinks)
         if target == path and not follow_symlinks:
             replacement.replace(path)
+            replaced = True
         return info
 
     monkeypatch.setattr(os, "stat", stat_then_replace)
     with pytest.raises(account_file.AccountFileRefused):
         _read(folder)
+    assert replaced
+    assert not replacement.exists()
 
 
 def test_compares_files_through_a_link_and_handles_missing_paths(folder: Path) -> None:
@@ -260,6 +273,38 @@ def test_read_deadline_returns_while_daemon_is_waiting(
         release.set()
         for thread in threads:
             thread.join(timeout=5)
+
+
+def test_thread_start_and_infinite_deadline_report_only_oserror(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(folder / _NAME)
+
+    def cannot_start(thread: threading.Thread) -> None:
+        raise RuntimeError("thread could not start")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", cannot_start)
+        with pytest.raises(OSError, match="^account file operation failed$") as raised:
+            _read(folder)
+        assert type(raised.value) is OSError
+        assert raised.value.__context__ is None
+
+    try:
+        result = account_file.read_account_json(_NAME, folder=folder, deadline=float("inf"))
+    except OSError:
+        pass
+    else:
+        assert result == {}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires the POSIX account database")
+def test_folder_lookup_refuses_an_empty_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    import pwd
+
+    monkeypatch.setattr(pwd, "getpwuid", lambda uid: SimpleNamespace(pw_dir=""))
+    with pytest.raises(OSError, match="^account data folder unavailable$"):
+        account_file.account_data_folder(deadline=_deadline())
 
 
 def _check_folder_lookup(tmp_path: Path, suffix: tuple[str, ...]) -> None:
