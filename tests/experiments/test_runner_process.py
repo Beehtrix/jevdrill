@@ -12,10 +12,12 @@ from pathlib import Path
 from queue import Queue
 from threading import Event
 from time import monotonic, sleep
-from unittest.mock import Mock
+from types import SimpleNamespace
+from unittest.mock import Mock, call
 
 import pytest
 
+from jevdrill.integrations import runner_process
 from jevdrill.integrations.runner_process import run_program
 
 _STAND_IN = Path(__file__).resolve().parents[1] / "cli/experiment_runner_stand_in.py"
@@ -110,6 +112,36 @@ def test_grandchild_ends_at_cutoff(tmp_path, capsys, python_program):
     finally:
         release.touch()
         _until(lambda: _unlocked(lock))
+
+
+@pytest.mark.parametrize("group_exists", [False, True], ids=["gone", "present"])
+def test_darwin_group_permission_error_after_reaping(monkeypatch, group_exists):
+    process = SimpleNamespace(pid=42, returncode=None)
+    denied = PermissionError(errno.EPERM, "operation not permitted")
+    probe_error = (
+        PermissionError(errno.EPERM, "process group remains")
+        if group_exists
+        else ProcessLookupError(errno.ESRCH, "no such process group")
+    )
+    calls = Mock()
+    calls.killpg.side_effect = [denied, probe_error]
+
+    def reap(*, timeout):
+        process.returncode = 0
+        return 0
+
+    calls.wait.side_effect = reap
+    process.wait = calls.wait
+    monkeypatch.setattr(runner_process, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(runner_process, "signal", SimpleNamespace(SIGKILL=9))
+    monkeypatch.setattr(runner_process, "os", SimpleNamespace(killpg=calls.killpg))
+    if group_exists:
+        with pytest.raises(PermissionError) as raised:
+            runner_process._finish(process, None)
+        assert raised.value is denied
+    else:
+        runner_process._finish(process, None)
+    assert calls.mock_calls == [call.killpg(42, 9), call.wait(timeout=0.5), call.killpg(42, 0)]
 
 
 def test_program_never_reads_input(tmp_path, capsys, python_program):

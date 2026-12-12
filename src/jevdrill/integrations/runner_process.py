@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import math
 import os
 import signal
@@ -227,6 +228,7 @@ def _exit_status(process: subprocess.Popen[bytes], deadline: float) -> int:
 def _finish(
     process: subprocess.Popen[bytes] | None, job: _Job | None, *, close_pipes: bool = False
 ) -> None:
+    group_error: PermissionError | None = None
     try:
         if job is not None:
             try:
@@ -235,8 +237,14 @@ def _finish(
                 if process is not None and not job.assigned:
                     process.kill()
         elif sys.platform != "win32" and process is not None:
-            with suppress(ProcessLookupError):
+            try:
                 os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except PermissionError as error:
+                if sys.platform != "darwin" or error.errno != errno.EPERM:
+                    raise
+                group_error = error
     finally:
         if process is not None:
             try:
@@ -246,6 +254,19 @@ def _finish(
             finally:
                 with suppress(subprocess.TimeoutExpired):
                     process.wait(timeout=_REAP_SECONDS)
+
+    if sys.platform == "darwin" and group_error is not None:
+        assert process is not None
+        # Darwin can return EPERM when only zombies remain in the group.
+        # After reaping, use signal 0 in case the group ID has been reused.
+        if process.returncode is not None:
+            try:
+                os.killpg(process.pid, 0)
+            except ProcessLookupError:
+                return
+            except PermissionError:
+                pass
+        raise group_error
 
 
 if sys.platform != "win32":
