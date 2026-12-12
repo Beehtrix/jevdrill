@@ -37,10 +37,7 @@ def run_program(
 ) -> tuple[int, bytes]:
     """Return the program's exit status and stdout before a monotonic deadline."""
     try:
-        if (
-            sys.platform in ("linux", "darwin")
-            and signal.getsignal(signal.SIGCHLD) is signal.SIG_IGN
-        ):
+        if sys.platform != "win32" and signal.getsignal(signal.SIGCHLD) is signal.SIG_IGN:
             raise OSError("external program status is unavailable when SIGCHLD is ignored")
         if not math.isfinite(deadline):
             raise ValueError("deadline must be finite")
