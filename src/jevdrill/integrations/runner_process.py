@@ -37,6 +37,11 @@ def run_program(
 ) -> tuple[int, bytes]:
     """Return the program's exit status and stdout before a monotonic deadline."""
     try:
+        if (
+            sys.platform in ("linux", "darwin")
+            and signal.getsignal(signal.SIGCHLD) is signal.SIG_IGN
+        ):
+            raise OSError("external program status is unavailable when SIGCHLD is ignored")
         if not math.isfinite(deadline):
             raise ValueError("deadline must be finite")
         if not isinstance(output_limit, int) or output_limit < 0:
@@ -162,6 +167,9 @@ def _exchange(
                     remaining = remaining[written:]
         except BrokenPipeError:
             pass
+        except OSError as error:
+            if sys.platform != "win32" or error.errno != errno.EINVAL:
+                writer_exceptions.append(error)
         except Exception as error:  # noqa: BLE001 - Report write failures to the caller.
             writer_exceptions.append(error)
 
@@ -229,6 +237,7 @@ def _finish(
     process: subprocess.Popen[bytes] | None, job: _Job | None, *, close_pipes: bool = False
 ) -> None:
     group_error: PermissionError | None = None
+    reap_deadline = None
     try:
         if job is not None:
             try:
@@ -245,6 +254,15 @@ def _finish(
                 if sys.platform != "darwin" or error.errno != errno.EPERM:
                     raise
                 group_error = error
+            else:
+                if sys.platform == "darwin":
+                    reap_deadline = monotonic() + _REAP_SECONDS
+                    with suppress(ProcessLookupError, PermissionError):
+                        while monotonic() < reap_deadline:
+                            sleep(0.001)
+                            if monotonic() >= reap_deadline:
+                                break
+                            os.killpg(process.pid, signal.SIGKILL)
     finally:
         if process is not None:
             try:
@@ -252,8 +270,11 @@ def _finish(
                     with process.stdin, process.stdout:
                         pass
             finally:
+                reap_timeout = _REAP_SECONDS
+                if reap_deadline is not None:
+                    reap_timeout = max(0.0, reap_deadline - monotonic())
                 with suppress(subprocess.TimeoutExpired):
-                    process.wait(timeout=_REAP_SECONDS)
+                    process.wait(timeout=reap_timeout)
 
     if sys.platform == "darwin" and group_error is not None:
         assert process is not None

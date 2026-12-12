@@ -4,10 +4,12 @@ import os
 import select
 import shlex
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 from contextlib import contextmanager
+from itertools import count
 from pathlib import Path
 from queue import Queue
 from threading import Event
@@ -144,6 +146,46 @@ def test_darwin_group_permission_error_after_reaping(monkeypatch, group_exists):
     assert calls.mock_calls == [call.killpg(42, 9), call.wait(timeout=0.5), call.killpg(42, 0)]
 
 
+@pytest.mark.parametrize("outcome", ["refused", "gone", "limit"])
+def test_darwin_group_kill_repeats_before_reaping(monkeypatch, capsys, outcome):
+    process = SimpleNamespace(pid=42, returncode=None)
+    calls = Mock()
+    if outcome == "refused":
+        calls.killpg.side_effect = [None, None, PermissionError(errno.EPERM, "group remains")]
+    elif outcome == "gone":
+        calls.killpg.side_effect = [None, ProcessLookupError(errno.ESRCH, "group is gone")]
+
+    def reap(*, timeout):
+        process.returncode = 0
+        return 0
+
+    calls.wait.side_effect = reap
+    process.wait = calls.wait
+    pause = Mock()
+    monkeypatch.setattr(runner_process, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(runner_process, "signal", SimpleNamespace(SIGKILL=9))
+    monkeypatch.setattr(runner_process, "os", SimpleNamespace(killpg=calls.killpg))
+    monkeypatch.setattr(runner_process, "sleep", pause)
+    step = 0.1 if outcome == "limit" else 0.05
+    monkeypatch.setattr(runner_process, "monotonic", count(step=step).__next__)
+
+    runner_process._finish(process, None)
+
+    kills = calls.killpg.call_count
+    calls.wait.assert_called_once()
+    timeout = calls.wait.call_args.kwargs["timeout"]
+    with capsys.disabled():
+        print(f"\nDarwin group kill ({outcome}): {kills} kills, {timeout:.3f}s left to reap")
+    if outcome == "limit":
+        assert 2 <= kills <= 10
+        assert timeout == 0
+    else:
+        assert kills == {"refused": 3, "gone": 2}[outcome]
+        assert 0 <= timeout <= 0.5
+    assert calls.mock_calls == [call.killpg(42, 9)] * kills + [call.wait(timeout=timeout)]
+    assert pause.call_args_list[: kills - 1] == [call(0.001)] * (kills - 1)
+
+
 def test_program_never_reads_input(tmp_path, capsys, python_program):
     config, marker = _instructions(tmp_path, output="ok", sleep=5)
     budget = 1.0
@@ -154,6 +196,28 @@ def test_program_never_reads_input(tmp_path, capsys, python_program):
         )
     _measure(capsys, "unread input", started, budget)
     assert marker.exists()
+
+
+def test_program_exits_without_reading_input(tmp_path, capsys, python_program):
+    config, _ = _instructions(tmp_path, output="ok", status=0)
+    budget = 5.0
+    started = monotonic()
+    assert run_program(
+        python_program, _arguments(config), tmp_path, b"x" * (2**20), started + budget, 2
+    ) == (0, b"ok")
+    _measure(capsys, "exit without reading input", started, budget)
+
+
+def test_program_reads_all_input(tmp_path, capsys, python_program):
+    received = tmp_path / "count"
+    config, _ = _instructions(tmp_path, read_count=str(received), output="ok")
+    budget = 5.0
+    started = monotonic()
+    assert run_program(
+        python_program, _arguments(config), tmp_path, b"x" * 200_000, started + budget, 2
+    ) == (0, b"ok")
+    _measure(capsys, "read all input", started, budget)
+    assert received.read_text(encoding="ascii") == "200000"
 
 
 def test_output_flood(tmp_path, capsys, python_program):
@@ -226,6 +290,24 @@ def test_expired_deadline_starts_nothing(tmp_path, monkeypatch, capsys, python_p
     with pytest.raises(TimeoutError):
         run_program(python_program, _arguments(config), tmp_path, b"", started, 64)
     _measure(capsys, "already expired", started, 0)
+    popen.assert_not_called()
+    assert not marker.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no SIGCHLD")
+def test_ignored_sigchld_starts_nothing(tmp_path, monkeypatch, capsys, python_program):
+    monkeypatch.setattr(signal, "getsignal", lambda _: signal.SIG_IGN)
+    popen = Mock(side_effect=AssertionError("unexpected program start"))
+    thread = Mock(side_effect=AssertionError("unexpected thread start"))
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(runner_process, "Thread", thread)
+    config, marker = _instructions(tmp_path)
+    budget = 5.0
+    started = monotonic()
+    with pytest.raises(OSError, match="SIGCHLD"):
+        run_program(python_program, _arguments(config), tmp_path, b"", started + budget, 64)
+    assert _measure(capsys, "ignored SIGCHLD", started, budget) < 1.0
+    thread.assert_not_called()
     popen.assert_not_called()
     assert not marker.exists()
 
