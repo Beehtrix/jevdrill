@@ -308,6 +308,25 @@ class ExperimentExecutionResult {
     schema_version: "1", status: "denied" | "not_found" | "recorded",
     reasons: string[], record: ExperimentExecutionRecord?,
 }
+class ExperimentRunRequest {
+    schema_version: "1", scope: CommandScope, comparison_experiment_id: string,
+    action: "start" | "check" | "stop" | "show", expected_command_version: int?,
+}
+class ExperimentRunResult {
+    schema_version: "1", command_version: int, status: "recorded" | "denied",
+    reasons: string[], record: ExperimentExecutionRecord?,
+}
+class ExperimentRunnerCall {
+    schema_version: "1", command_version: int,
+    step: "prepare" | "start" | "poll" | "cancel", answer_within_ms: int, run_deadline_ms: int,
+    experiment: ComparisonExperiment?, record: ExperimentExecutionRecord?,
+}
+class ExperimentRunnerRefusal { schema_version: "1", status: "refused", reason: string }
+class ExperimentLocalRunner { program: string, arguments: string[] }
+class ExperimentLocalFile {
+    schema_version: "1", store: string, runner: ExperimentLocalRunner?,
+    permission: ExperimentAuthorization?, settings: SettingsOverride,
+}
 
 
 class QualityCalibration {

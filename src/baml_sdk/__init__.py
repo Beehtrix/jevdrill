@@ -1391,6 +1391,81 @@ class ExperimentExecutionResult(pydantic.BaseModel):
     record: typing.Optional[ExperimentExecutionRecord] = None
 
 
+class ExperimentRunRequest(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(
+        arbitrary_types_allowed=True,
+        extra="ignore",
+        populate_by_name=True,
+    )
+    schema_version: typing.Literal["1"]
+    scope: CommandScope
+    comparison_experiment_id: str
+    action: typing.Union[typing.Literal["start"], typing.Literal["check"], typing.Literal["stop"], typing.Literal["show"]]
+    expected_command_version: typing.Optional[int] = None
+
+
+class ExperimentRunResult(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(
+        arbitrary_types_allowed=True,
+        extra="ignore",
+        populate_by_name=True,
+    )
+    schema_version: typing.Literal["1"]
+    command_version: int
+    status: typing.Union[typing.Literal["recorded"], typing.Literal["denied"]]
+    reasons: typing.List[str]
+    record: typing.Optional[ExperimentExecutionRecord] = None
+
+
+class ExperimentRunnerCall(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(
+        arbitrary_types_allowed=True,
+        extra="ignore",
+        populate_by_name=True,
+    )
+    schema_version: typing.Literal["1"]
+    command_version: int
+    step: typing.Union[typing.Literal["prepare"], typing.Literal["start"], typing.Literal["poll"], typing.Literal["cancel"]]
+    answer_within_ms: int
+    run_deadline_ms: int
+    experiment: typing.Optional[ComparisonExperiment] = None
+    record: typing.Optional[ExperimentExecutionRecord] = None
+
+
+class ExperimentRunnerRefusal(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(
+        arbitrary_types_allowed=True,
+        extra="ignore",
+        populate_by_name=True,
+    )
+    schema_version: typing.Literal["1"]
+    status: typing.Literal["refused"]
+    reason: str
+
+
+class ExperimentLocalRunner(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(
+        arbitrary_types_allowed=True,
+        extra="ignore",
+        populate_by_name=True,
+    )
+    program: str
+    arguments: typing.List[str]
+
+
+class ExperimentLocalFile(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(
+        arbitrary_types_allowed=True,
+        extra="ignore",
+        populate_by_name=True,
+    )
+    schema_version: typing.Literal["1"]
+    store: str
+    runner: typing.Optional[ExperimentLocalRunner] = None
+    permission: typing.Optional[ExperimentAuthorization] = None
+    settings: SettingsOverride
+
+
 class QualityCalibration(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(
         arbitrary_types_allowed=True,
@@ -2448,6 +2523,12 @@ __all__ = [
     "ExperimentHostReceipt",
     "ExperimentExecutionRecord",
     "ExperimentExecutionResult",
+    "ExperimentRunRequest",
+    "ExperimentRunResult",
+    "ExperimentRunnerCall",
+    "ExperimentRunnerRefusal",
+    "ExperimentLocalRunner",
+    "ExperimentLocalFile",
     "QualityCalibration",
     "PolicyCase",
     "PolicyEvaluation",
