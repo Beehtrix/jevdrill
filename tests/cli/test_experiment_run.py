@@ -391,6 +391,42 @@ def test_no_stored_run(world, action):
     assert world.steps() == []
 
 
+def test_a_stop_that_finds_no_run_starts_nothing_when_a_start_overlaps(world, monkeypatch):
+    """Another call stores the run right after the stop has found none.
+
+    That is after a look that gives `not_found`, or after a cancel that had no run to change.
+    """
+    stored = []
+    execute = Experiments.execute
+    cancel = SQLiteStorage.cancel_experiment_execution
+
+    def store_the_run():
+        if not stored:
+            stored.append(None)
+            stored[0] = world.put("accepted")
+
+    def look(experiments, payload):
+        result = execute(experiments, payload)
+        if payload["action"] == "inspect":
+            assert result["status"] == "not_found"
+            store_the_run()
+        return result
+
+    def cancel_nothing(storage, scope, identity):
+        cancel(storage, scope, identity)
+        store_the_run()
+
+    monkeypatch.setattr(Experiments, "execute", look)
+    monkeypatch.setattr(SQLiteStorage, "cancel_experiment_execution", cancel_nothing)
+
+    result = world.send("stop")
+
+    assert world.steps() == []
+    assert outcome(result) == ("denied", ["experiment_not_found"], None)
+    assert len(stored) == 1
+    assert world.job()["record"] == stored[0]
+
+
 def test_a_start_without_a_comparison(world):
     result = world.send("start", comparison_experiment_id=str(uuid4()))
     assert outcome(result) == ("denied", ["experiment_not_found"], None)
@@ -571,6 +607,36 @@ def test_the_reason_of_a_readiness_that_is_refused(world, column, change, reason
     body = world.answers["prepare"][0]["body"] | change
     result = answered(world, column, {"body": body})
     expect(world, column, result, reason, cancels_start=False)
+
+
+OTHER_TIMES = [
+    "2099-01-00T24:00:00Z",
+    "2099-01-01T24:00:00Z",
+    "20990101T00Z",
+    "2099-W01-1T00:00:00Z",
+    "2099-01-01 00:00Z",
+    "2099-01-01T00:00Z",
+    "2099-01-01T00:00:00.Z",
+    "2099-01-01T00:00:00,5Z",
+    "2099-01-01T00:00:60Z",
+    "2099-01-01T00:00:00Z\n",
+]
+TIMES = ["2099-01-01T00:00:00Z", "2099-01-01T00:00:00.5Z", "2099-12-31T23:59:59.123456789Z"]
+
+
+@pytest.mark.parametrize("text", OTHER_TIMES)
+def test_a_readiness_with_a_time_in_another_form(world, text):
+    body = world.answers["prepare"][0]["body"] | {"expires_at": text}
+    result = answered(world, "first-prepare", {"body": body})
+    # The layout asks for a `Z` at the very end; every other text reaches the command's check.
+    reason = NOT_A_TIME if text.endswith("Z") else "ExperimentReadiness: schema violation (pattern)"
+    expect(world, "first-prepare", result, reason, cancels_start=False)
+
+
+@pytest.mark.parametrize("text", TIMES)
+def test_a_readiness_with_a_time_in_the_one_form(world, text):
+    world.answers["prepare"][0]["body"]["expires_at"] = text
+    assert outcome(world.send("start")) == ("recorded", [], "running")
 
 
 @pytest.mark.parametrize("column", COLUMNS)

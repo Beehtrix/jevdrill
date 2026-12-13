@@ -4,9 +4,10 @@ import copy
 import itertools
 import json
 import os
+import re
 import sqlite3
 from collections.abc import Callable, Mapping
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from time import monotonic, time
@@ -1436,10 +1437,27 @@ def open_application(path: Path, deadline: float | None = None) -> Application:
 
 EXPERIMENT_RUN_VERSION = 1
 _EXPERIMENT_RUN_FILE = "experiment-run.json"
+_RUN_TIME = re.compile(
+    r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]+)?Z"
+)
 
 
 class _RunDenied(Exception):
     """A request refused with one reason before any store is opened."""
+
+
+def _run_time(text: str) -> datetime:
+    """Read `YYYY-MM-DDTHH:MM:SS`, an optional fraction and `Z`; any other form is a ValueError.
+
+    `fromisoformat` takes more forms, and which ones can change with a release of Python.
+    """
+    parts = _RUN_TIME.fullmatch(text)
+    if parts is None:
+        raise ValueError("a time in another form")
+    year, month, day, hour, minute, second = map(int, parts.groups())
+    # This refuses a day or an hour that does not exist.
+    datetime(year, month, day, hour, minute, second, tzinfo=UTC)
+    return datetime.fromisoformat(text)
 
 
 class _CheckedRunner:
@@ -1486,10 +1504,10 @@ class _CheckedRunner:
 
     @staticmethod
     def _check_readiness(answer: Mapping[str, Any]) -> None:
-        """Refuse a time that cannot be read as the layout's format: the validator takes any."""
+        """Refuse a time that is not in the one form of `_run_time`: the validator takes others."""
         readiness = parse_contract("ExperimentReadiness", answer).payload()
         try:
-            datetime.fromisoformat(readiness["expires_at"])
+            _run_time(readiness["expires_at"])
         except ValueError:
             raise ContractError("ExperimentReadiness: schema violation (format)") from None
 
@@ -1514,7 +1532,7 @@ def _experiment_run_file(folder: Path | None, deadline: float) -> dict[str, Any]
         if any("\0" in text for text in texts) or not all(map(os.path.isabs, paths)):
             raise ValueError("unusable text or path")
         if local["permission"] is not None:
-            datetime.fromisoformat(local["permission"]["expires_at"]).timestamp()
+            _run_time(local["permission"]["expires_at"]).timestamp()
         if local["runner"] is not None:
             store = Path(local["store"])
             folders = (
@@ -1620,16 +1638,20 @@ def run_comparison(
                 }
             )
 
-        if request["action"] == "start":
+        if request["action"] == "stop":
+            # Look first: a cancel that finds no run would go on with one that is stored just
+            # after it, and start that run.
+            result = execute("inspect")
+            if result["status"] != "not_found":
+                result = execute("cancel")
+        elif request["action"] == "start":
             result = execute("inspect")
             if result["status"] == "not_found":
                 result = execute("admit")
                 if result["status"] == "recorded":
                     result = execute("advance")
         else:
-            result = execute(
-                {"check": "advance", "stop": "cancel", "show": "inspect"}[request["action"]]
-            )
+            result = execute({"check": "advance", "show": "inspect"}[request["action"]])
         if result["status"] == "not_found":
             return _experiment_run_result(None, "experiment_not_found")
         return _experiment_run_result(result["record"], *result["reasons"])

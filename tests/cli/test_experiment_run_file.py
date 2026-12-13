@@ -14,7 +14,7 @@ import pytest
 from jevdrill import application
 from jevdrill.application import run_comparison
 from jevdrill.integrations.account_file import AccountFileMissing, AccountFileRefused
-from tests.cli.test_experiment_run import ACTIONS, POSIX
+from tests.cli.test_experiment_run import ACTIONS, OTHER_TIMES, POSIX, TIMES
 from tests.cli.test_experiment_run import world as world  # noqa: PLC0414
 from tests.experiments.test_runner_process import (
     python_program as python_program,  # noqa: PLC0414
@@ -138,6 +138,19 @@ def test_a_rule_that_no_layout_has(world, action, rule):
     file = json.dumps(world.local).encode()
     world.local["permission"]["expires_at"] = "2099-01-01T00:00:00Z"
     denied(world, action, REFUSED, prepared=lambda: world.write_file(file))
+
+
+@pytest.mark.parametrize("text", OTHER_TIMES)
+def test_a_permission_with_a_time_in_another_form(world, text):
+    file = json.loads(json.dumps(world.local))
+    file["permission"]["expires_at"] = text
+    denied(world, "check", REFUSED, prepared=lambda: world.write_file(json.dumps(file).encode()))
+
+
+@pytest.mark.parametrize("text", TIMES)
+def test_a_permission_with_a_time_in_the_one_form(world, text):
+    world.local["permission"]["expires_at"] = text
+    assert world.send("start")["status"] == "recorded"
 
 
 @POSIX

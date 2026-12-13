@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 NAME = "ProcessRunner"
 MODULE = ROOT / "src/jevdrill/integrations/runner_process.py"
 APPLICATION = ROOT / "src/jevdrill/application.py"
+COMMAND = ROOT / "src/jevdrill/cli.py"
 
 
 def files():
@@ -39,3 +40,10 @@ def test_only_run_comparison_builds_the_process_runner():
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == NAME
     ]
     assert len(built) == 1
+
+
+def test_only_the_application_names_the_module_and_only_the_command_the_function():
+    texts = {path: path.read_text(encoding="utf-8") for path in files()}
+    others = [path for path in texts if path != MODULE]
+    assert [path for path in others if "runner_process" in texts[path]] == [APPLICATION]
+    assert [path for path in texts if "run_comparison" in texts[path]] == [APPLICATION, COMMAND]
