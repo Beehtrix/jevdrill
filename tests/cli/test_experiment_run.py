@@ -8,6 +8,7 @@ It starts no comparison. Every task, store and text is synthetic.
 
 import copy
 import functools
+import io
 import json
 import os
 import signal
@@ -842,14 +843,14 @@ def test_an_answer_that_cannot_be_written_is_exit_4_and_nothing_more(world, kind
     storage = world.path
     if kind == "failure":
         storage = world.directory / "store"
-    options = ["--remaining-budget-ms", "x"] if kind == "arguments" else []
+    refused = ["x"] if kind == "arguments" else []
     payload = {} if kind == "invalid" else world.request("show")
     reader, writer = os.pipe()
     os.close(reader)
     try:
         result = subprocess.run(
-            [sys.executable, "-m", "jevdrill.cli", "--storage", str(storage), *options]
-            + ["experiment-run"],
+            [sys.executable, "-m", "jevdrill.cli", "--storage", str(storage)]
+            + ["experiment-run", *refused],
             input=json.dumps(payload).encode(),
             stdout=writer,
             stderr=subprocess.PIPE,
@@ -860,6 +861,39 @@ def test_an_answer_that_cannot_be_written_is_exit_4_and_nothing_more(world, kind
     finally:
         os.close(writer)
     assert (result.returncode, result.stderr) == (4, b"")
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["inspect", "--decision-id", "experiment-run"],
+        ["route", "experiment-run"],
+        ["--storage", "experiment-run"],
+        ["--remaining-budget-ms", "x", "experiment-run"],
+    ],
+    ids=" ".join,
+)
+def test_a_refused_call_that_is_not_the_commands_is_answered_as_before(monkeypatch, arguments):
+    """The stream has no file descriptor, so only `print` can write to it."""
+    output = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", output)
+    assert cli.main(arguments) == 2
+    assert output.getvalue() == (
+        '{"schema_version": "1", "status": "invalid", "code": "invalid_input"}\n'
+    )
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [["experiment-run", "x"], ["--no-such-option", "experiment-run"]],
+    ids=" ".join,
+)
+def test_a_refused_call_of_the_command_is_answered_by_the_command(monkeypatch, arguments):
+    """The command writes to the file descriptor, and this stream has none."""
+    output = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", output)
+    assert cli.main(arguments) == 4
+    assert output.getvalue() == ""
 
 
 def test_without_standard_output_the_exit_is_4(world, command, monkeypatch, capfd):

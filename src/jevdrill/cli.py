@@ -90,9 +90,7 @@ def _write_line(text: str) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
-    # Read as a word until the arguments are parsed, so that refused arguments are answered alike.
-    comparison = "experiment-run" in (sys.argv[1:] if argv is None else argv)
-    parsed = False
+    comparison = parsed = False
 
     def answer(text: str) -> bool:
         if comparison:
@@ -156,8 +154,14 @@ def main(argv: list[str] | None = None) -> int:
         delete_discovery = commands.add_parser("delete-discovery")
         delete_discovery.add_argument("--work-objective-id", required=True)
         delete_discovery.add_argument("--scope", required=True)
-        args = parser.parse_args(argv)
-        comparison, parsed = args.command == "experiment-run", True
+        args = argparse.Namespace()
+        try:
+            parser.parse_args(argv, args)
+        finally:
+            # The parser sets the command when it reads the name, before it reads what follows. So
+            # a call refused after the name is answered by the command that it names.
+            comparison = getattr(args, "command", None) == "experiment-run"
+        parsed = True
         if args.remaining_budget_ms <= 0:
             raise ValueError("invalid deadline")
         deadline = _STARTED + min(5000, args.remaining_budget_ms) / 1000
