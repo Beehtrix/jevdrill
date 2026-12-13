@@ -74,7 +74,54 @@ def _input(deadline: float) -> dict[str, Any]:
     return value
 
 
+def _write_line(text: str) -> bool:
+    """Write one line of ASCII to standard output with no buffer, and tell whether all of it went.
+
+    Nothing is left for interpreter exit to flush, so a failed write leaves the exit code alone.
+    """
+    try:
+        line = memoryview((text + os.linesep).encode("ascii"))
+        output = sys.stdout.fileno()
+        while line:
+            line = line[os.write(output, line) :]
+        return True
+    except BaseException:  # noqa: BLE001 - A part of the line may be out: nothing may follow it.
+        return False
+
+
 def main(argv: list[str] | None = None) -> int:
+    comparison = parsed = False
+
+    def answer(text: str) -> bool:
+        if comparison:
+            return _write_line(text)
+        print(text)
+        return True
+
+    def failure(error: BaseException) -> int:
+        elapsed_ms = int((monotonic() - _STARTED) * 1000)
+        body = {
+            "schema_version": "1",
+            "status": "storage_failure",
+            "code": "infrastructure_failure",
+        }
+        if not answer(json.dumps(body)):
+            return 4
+        # Standard error gets the class and the time only: no path, key or message text. The line
+        # is one unbuffered write to file descriptor 2, so a write that fails leaves nothing for
+        # interpreter exit to flush and the exit code stays 4. When Python has no standard error,
+        # nothing is written: descriptor 2 may then be another file. A class name that is not a
+        # plain ASCII identifier is not copied.
+        if sys.stderr is not None:
+            name = type(error).__name__
+            if not (name.isascii() and name.isidentifier()):
+                name = "OSError" if isinstance(error, OSError) else "Error"
+            try:
+                os.write(2, f"jevdrill: {name} after {elapsed_ms} ms\n".encode("ascii"))
+            except OSError:
+                pass
+        return 4
+
     try:
         parser = JsonParser(prog="jevdrill")
         parser.add_argument("--storage", type=Path, default=_default_storage())
@@ -90,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
         commands.add_parser("recovery")
         commands.add_parser("experiment")
         commands.add_parser("experiment-execution")
+        commands.add_parser("experiment-run")
         commands.add_parser("policy")
         commands.add_parser("policy-lifecycle")
         inspect = commands.add_parser("inspect")
@@ -106,7 +154,14 @@ def main(argv: list[str] | None = None) -> int:
         delete_discovery = commands.add_parser("delete-discovery")
         delete_discovery.add_argument("--work-objective-id", required=True)
         delete_discovery.add_argument("--scope", required=True)
-        args = parser.parse_args(argv)
+        args = argparse.Namespace()
+        try:
+            parser.parse_args(argv, args)
+        finally:
+            # The parser sets the command when it reads the name, before it reads what follows. So
+            # a call refused after the name is answered by the command that it names.
+            comparison = getattr(args, "command", None) == "experiment-run"
+        parsed = True
         if args.remaining_budget_ms <= 0:
             raise ValueError("invalid deadline")
         deadline = _STARTED + min(5000, args.remaining_budget_ms) / 1000
@@ -133,112 +188,105 @@ def main(argv: list[str] | None = None) -> int:
                     "recovery",
                     "experiment",
                     "experiment-execution",
+                    "experiment-run",
                     "policy",
                     "policy-lifecycle",
                 }
                 else None
             )
-        from .application import open_application
+        from .application import open_application, run_comparison
         from .contracts import ContractError
 
         if monotonic() >= deadline:
             raise TimeoutError("startup deadline expired")
-        app = open_application(args.storage, deadline)
-        try:
-            if args.command == "route":
-                assert payload is not None
-                response = app.route(payload, deadline)
-            elif args.command == "discover":
-                assert payload is not None
-                response = app.discover(payload, deadline)
-            elif args.command == "report":
-                assert payload is not None
-                response = app.report(payload)
-            elif args.command == "notices":
-                assert payload is not None
-                response = app.notices(payload)
-            elif args.command == "analyze":
-                assert payload is not None
-                response = app.analyze(payload)
-            elif args.command == "maintenance":
-                assert payload is not None
-                response = app.maintain(payload)
-            elif args.command == "recovery":
-                assert payload is not None
-                response = app.recover(payload)
-            elif args.command == "experiment":
-                assert payload is not None
-                response = app.experiment(payload)
-            elif args.command == "experiment-execution":
-                assert payload is not None
-                response = app.execute_experiment(payload)
-            elif args.command == "policy":
-                assert payload is not None
-                response = app.policy(payload)
-            elif args.command == "policy-lifecycle":
-                assert payload is not None
-                response = app.manage_policy(payload)
-            else:
-                scope = json.loads(args.scope, object_pairs_hook=_object)
-                if not isinstance(scope, dict):
-                    raise ValueError("invalid scope")
-                if args.command == "inspect-discovery":
-                    result = app.inspect_discovery(scope, args.discovery_id, args.replay)
-                    response = (
-                        {"schema_version": "1", "status": "not_found"} if result is None else result
-                    )
-                elif args.command == "delete-discovery":
-                    response = app.delete_discovery(scope, args.work_objective_id)
-                elif args.command == "inspect":
-                    replay = app.replay(scope, args.decision_id)
-                    response = (
-                        {"schema_version": "1", "status": "not_found"} if replay is None else replay
-                    )
+        if args.command == "experiment-run":
+            assert payload is not None
+            response = run_comparison(args.storage, deadline, payload)
+        else:
+            app = open_application(args.storage, deadline)
+            try:
+                if args.command == "route":
+                    assert payload is not None
+                    response = app.route(payload, deadline)
+                elif args.command == "discover":
+                    assert payload is not None
+                    response = app.discover(payload, deadline)
+                elif args.command == "report":
+                    assert payload is not None
+                    response = app.report(payload)
+                elif args.command == "notices":
+                    assert payload is not None
+                    response = app.notices(payload)
+                elif args.command == "analyze":
+                    assert payload is not None
+                    response = app.analyze(payload)
+                elif args.command == "maintenance":
+                    assert payload is not None
+                    response = app.maintain(payload)
+                elif args.command == "recovery":
+                    assert payload is not None
+                    response = app.recover(payload)
+                elif args.command == "experiment":
+                    assert payload is not None
+                    response = app.experiment(payload)
+                elif args.command == "experiment-execution":
+                    assert payload is not None
+                    response = app.execute_experiment(payload)
+                elif args.command == "policy":
+                    assert payload is not None
+                    response = app.policy(payload)
+                elif args.command == "policy-lifecycle":
+                    assert payload is not None
+                    response = app.manage_policy(payload)
                 else:
-                    response = app.delete_task(scope, args.task_id)
-        except ContractError as error:
-            if "conflict" in str(error):
-                print(json.dumps({"schema_version": "1", "status": "conflict", "durable": False}))
-                return 3
-            raise
+                    scope = json.loads(args.scope, object_pairs_hook=_object)
+                    if not isinstance(scope, dict):
+                        raise ValueError("invalid scope")
+                    if args.command == "inspect-discovery":
+                        result = app.inspect_discovery(scope, args.discovery_id, args.replay)
+                        response = (
+                            {"schema_version": "1", "status": "not_found"}
+                            if result is None
+                            else result
+                        )
+                    elif args.command == "delete-discovery":
+                        response = app.delete_discovery(scope, args.work_objective_id)
+                    elif args.command == "inspect":
+                        replay = app.replay(scope, args.decision_id)
+                        response = (
+                            {"schema_version": "1", "status": "not_found"}
+                            if replay is None
+                            else replay
+                        )
+                    else:
+                        response = app.delete_task(scope, args.task_id)
+            except ContractError as error:
+                if "conflict" in str(error):
+                    print(
+                        json.dumps({"schema_version": "1", "status": "conflict", "durable": False})
+                    )
+                    return 3
+                raise
         if monotonic() >= deadline:
             raise TimeoutError("commit deadline expired")
         output = json.dumps(response, separators=(",", ":"), allow_nan=False)
         if len(output.encode()) > MAX_OUTPUT_BYTES:
             raise OSError("response too large")
-        print(output)
+        if not answer(output):
+            return 4
         return 3 if response.get("status") == "conflict" else 0
     except ValueError, TypeError, UnicodeError, RecursionError:
-        print(json.dumps({"schema_version": "1", "status": "invalid", "code": "invalid_input"}))
-        return 2
+        body = {"schema_version": "1", "status": "invalid", "code": "invalid_input"}
+        return 2 if answer(json.dumps(body)) else 4
     except (OSError, sqlite3.Error) as error:
-        elapsed_ms = int((monotonic() - _STARTED) * 1000)
-        print(
-            json.dumps(
-                {
-                    "schema_version": "1",
-                    "status": "storage_failure",
-                    "code": "infrastructure_failure",
-                }
-            )
-        )
-        # Standard error gets the class and the time only: no path, key or message text. The line
-        # is one unbuffered write to file descriptor 2, so a write that fails leaves nothing for
-        # interpreter exit to flush and the exit code stays 4. When Python has no standard error,
-        # nothing is written: descriptor 2 may then be another file. A class name that is not a
-        # plain ASCII identifier is not copied.
-        if sys.stderr is not None:
-            name = type(error).__name__
-            if not (name.isascii() and name.isidentifier()):
-                name = "OSError" if isinstance(error, OSError) else "Error"
-            try:
-                os.write(2, f"jevdrill: {name} after {elapsed_ms} ms\n".encode("ascii"))
-            except OSError:
-                pass
-        return 4
+        return failure(error)
     except KeyboardInterrupt:
-        print(json.dumps({"schema_version": "1", "status": "canceled"}))
+        answer(json.dumps({"schema_version": "1", "status": "canceled"}))
         return 4
+    except BaseException as error:
+        if not (comparison and parsed):
+            raise
+        return failure(error)
 
 
 if __name__ == "__main__":

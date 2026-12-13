@@ -9,6 +9,30 @@ from pathlib import Path
 from time import monotonic, sleep
 
 
+def answer_call(instructions: dict) -> int:
+    """Keep one call and answer it from the script; a step's last answer is repeated."""
+    raw = sys.stdin.buffer.read()
+    call = json.loads(raw.decode("utf-8"))
+    calls = Path(instructions["calls"])
+    earlier = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
+    seen = sum(json.loads(line)["step"] == call["step"] for line in earlier)
+    with calls.open("ab", buffering=0) as stream:
+        stream.write(raw + b"\n")
+    answers = instructions["answers"][call["step"]]
+    answer = answers[min(seen, len(answers) - 1)]
+    sleep(answer.get("sleep", 0))
+    if "raw" in answer:
+        text = answer["raw"]
+    else:
+        body = answer["body"]
+        if answer.get("bind"):
+            body |= {key: call["record"][key] for key in ("dispatch_token", "experiment_digest")}
+        text = json.dumps(body)
+    sys.stdout.buffer.write(text.encode("utf-8"))
+    sys.stdout.buffer.flush()
+    return answer.get("status", 0)
+
+
 def main() -> int:
     instructions = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     with ExitStack() as resources:
@@ -24,11 +48,27 @@ def main() -> int:
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
 
         Path(instructions["marker"]).write_text(str(os.getpid()), encoding="ascii")
+        if "answers" in instructions:
+            return answer_call(instructions)
         if "child" in instructions:
             subprocess.Popen(
                 [sys.executable, "-I", "-S", "-B", __file__, instructions["child"]],
                 stdin=subprocess.DEVNULL,
                 close_fds=True,
+            )
+        if "leaving_child" in instructions:
+            leave = (
+                {"creationflags": subprocess.CREATE_BREAKAWAY_FROM_JOB}
+                if sys.platform == "win32"
+                else {"start_new_session": True}
+            )
+            subprocess.Popen(
+                [sys.executable, "-I", "-S", "-B", __file__, instructions["leaving_child"]],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+                **leave,
             )
         if "read_count" in instructions:
             count = len(sys.stdin.buffer.read())

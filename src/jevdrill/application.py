@@ -3,7 +3,11 @@
 import copy
 import itertools
 import json
+import os
+import re
+import sqlite3
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from time import monotonic, time
@@ -41,6 +45,13 @@ from .discovery import (
 from .evaluation import evaluate_policy
 from .experiments import ExperimentAuthority, ExperimentRunner, Experiments, ExperimentSettings
 from .guidance import select_guidance
+from .integrations.account_file import (
+    AccountFileMissing,
+    _before_deadline,
+    account_data_folder,
+    read_account_json,
+    same_file,
+)
 from .integrations.jev import (
     JUDGMENT_CANDIDATE_FIELDS,
     JUDGMENT_FUNCTION_REVISION,
@@ -49,6 +60,7 @@ from .integrations.jev import (
     JevAdapter,
     judgment_template_binding,
 )
+from .integrations.runner_process import ProcessRunner
 from .inventory import fresh, validate_snapshot
 from .routing import DRY_RUN_DIAGNOSTIC, decision_details, select_plan
 from .settings import resolve_settings
@@ -1421,3 +1433,232 @@ class Application:
 def open_application(path: Path, deadline: float | None = None) -> Application:
     path.parent.mkdir(parents=True, exist_ok=True)
     return Application(SQLiteStorage(path, deadline))
+
+
+EXPERIMENT_RUN_VERSION = 1
+_EXPERIMENT_RUN_FILE = "experiment-run.json"
+_RUN_TIME = re.compile(
+    r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]+)?Z"
+)
+
+
+class _RunDenied(Exception):
+    """A request refused with one reason before any store is opened."""
+
+
+def _run_time(text: str) -> datetime:
+    """Read `YYYY-MM-DDTHH:MM:SS`, an optional fraction and `Z`; any other form is a ValueError.
+
+    `fromisoformat` takes more forms, and which ones can change with a release of Python.
+    """
+    parts = _RUN_TIME.fullmatch(text)
+    if parts is None:
+        raise ValueError("a time in another form")
+    year, month, day, hour, minute, second = map(int, parts.groups())
+    # This refuses a day or an hour that does not exist.
+    datetime(year, month, day, hour, minute, second, tzinfo=UTC)
+    return datetime.fromisoformat(text)
+
+
+class _CheckedRunner:
+    """Check every text of the runner before anything else sees it."""
+
+    def __init__(self, runner: ExperimentRunner, deadline: float) -> None:
+        self._runner = runner
+        self._deadline = deadline
+
+    def prepare(self, experiment: Mapping[str, Any], deadline_ms: int) -> Mapping[str, Any]:
+        def ask() -> Mapping[str, Any]:
+            return self._runner.prepare(experiment, deadline_ms)
+
+        return self._checked(ask, self._check_readiness)
+
+    def start(self, experiment: Mapping[str, Any], record: Mapping[str, Any]) -> Mapping[str, Any]:
+        return self._checked(lambda: self._runner.start(experiment, record))
+
+    def poll(self, record: Mapping[str, Any]) -> Mapping[str, Any]:
+        return self._checked(lambda: self._runner.poll(record))
+
+    def cancel(self, record: Mapping[str, Any]) -> Mapping[str, Any]:
+        return self._checked(lambda: self._runner.cancel(record))
+
+    def _checked(
+        self,
+        ask: Callable[[], Mapping[str, Any]],
+        further: Callable[[Mapping[str, Any]], None] | None = None,
+    ) -> Mapping[str, Any]:
+        try:
+            try:
+                answer = ask()
+            except ContractError as error:
+                self._check(str(error))
+                raise
+            self._check(answer)
+            if further is not None:
+                further(answer)
+            return answer
+        except ContractError, OSError, KeyboardInterrupt:
+            raise
+        except BaseException as error:
+            raise OSError("the runner's answer could not be checked") from error
+
+    @staticmethod
+    def _check_readiness(answer: Mapping[str, Any]) -> None:
+        """Refuse a time that is not in the one form of `_run_time`: the validator takes others."""
+        readiness = parse_contract("ExperimentReadiness", answer).payload()
+        try:
+            _run_time(readiness["expires_at"])
+        except ValueError:
+            raise ContractError("ExperimentReadiness: schema violation (format)") from None
+
+    def _check(self, value: Any) -> None:
+        try:
+            unchanged = _sanitize(value, self._deadline) == value
+        except ContractError:
+            unchanged = False
+        if not unchanged:
+            raise ContractError("experiment_runner_text_refused")
+
+
+def _experiment_run_file(folder: Path | None, deadline: float) -> dict[str, Any]:
+    """Read the local file and check its layout, its paths and the permission's time."""
+    try:
+        content = read_account_json(_EXPERIMENT_RUN_FILE, deadline=deadline, folder=folder)
+        local: dict[str, Any] = parse_contract("ExperimentLocalFile", content).payload()
+        paths, texts = [local["store"]], [local["store"]]
+        if local["runner"] is not None:
+            paths.append(local["runner"]["program"])
+            texts += [local["runner"]["program"], *local["runner"]["arguments"]]
+        if any("\0" in text for text in texts) or not all(map(os.path.isabs, paths)):
+            raise ValueError("unusable text or path")
+        if local["permission"] is not None:
+            _run_time(local["permission"]["expires_at"]).timestamp()
+        if local["runner"] is not None:
+            store = Path(local["store"])
+            folders = (
+                folder or account_data_folder(deadline=deadline),
+                store.parent,
+                _before_deadline(lambda: store.resolve().parent, deadline),
+            )
+            program_folder = Path(os.path.dirname(local["runner"]["program"]))
+            if any(same_file(program_folder, other, deadline=deadline) for other in folders):
+                raise ValueError("the program is beside the local file or the store")
+        return local
+    except AccountFileMissing:
+        raise _RunDenied("experiment_settings_disabled") from None
+    except TimeoutError:
+        raise
+    except OSError, ValueError, TypeError, RecursionError, OverflowError:
+        raise _RunDenied("experiment_run_file_refused") from None
+
+
+def _file_identity(path: Path, deadline: float) -> tuple[int, int] | None:
+    def identity() -> tuple[int, int] | None:
+        try:
+            info = os.stat(path)
+        except OSError:
+            return None
+        return info.st_dev, info.st_ino
+
+    return _before_deadline(identity, deadline)
+
+
+def _experiment_run_store(given: Path, named: Path, deadline: float) -> SQLiteStorage:
+    """Open the store the local file names if it is the one given."""
+    identity = _file_identity(named, deadline)
+    if identity is None or not same_file(given, named, deadline=deadline):
+        raise _RunDenied("experiment_store_not_named")
+    if not same_file(given, named, deadline=deadline, check_permissions=True):
+        raise _RunDenied("experiment_store_refused")
+    storage = SQLiteStorage(named, deadline)
+    if _file_identity(named, deadline) != identity:
+        raise _RunDenied("experiment_store_not_named")
+    return storage
+
+
+def _experiment_run_result(record: Mapping[str, Any] | None, *reasons: str) -> dict[str, Any]:
+    return dict(
+        parse_contract(
+            "ExperimentRunResult",
+            {
+                "schema_version": "1",
+                "command_version": EXPERIMENT_RUN_VERSION,
+                "status": "denied" if reasons else "recorded",
+                "reasons": list(reasons),
+                "record": record,
+            },
+        ).payload()
+    )
+
+
+def run_comparison(
+    path: Path, deadline: float, payload: Mapping[str, Any], *, folder: Path | None = None
+) -> dict[str, Any]:
+    """Take one step of a comparison run through the program that the local file names.
+
+    `folder` is the local file's folder, for tests in their own process; the command gives none.
+    """
+    runner: ProcessRunner | None = None
+    try:
+        request = parse_contract("ExperimentRunRequest", _sanitize(payload, deadline)).payload()
+        if request["expected_command_version"] not in (None, EXPERIMENT_RUN_VERSION):
+            return _experiment_run_result(None, "command_version_mismatch")
+        if request["action"] == "show":
+            if not same_file(path, path, deadline=deadline):
+                return _experiment_run_result(None, "experiment_not_found")
+            experiments = Experiments(SQLiteStorage(path, deadline))
+        else:
+            try:
+                local = _experiment_run_file(folder, deadline)
+                storage = _experiment_run_store(path, Path(local["store"]), deadline)
+            except _RunDenied as denied:
+                return _experiment_run_result(None, str(denied))
+            if local["runner"] is not None:
+                runner = ProcessRunner(
+                    local["runner"]["program"],
+                    local["runner"]["arguments"],
+                    EXPERIMENT_RUN_VERSION,
+                    deadline,
+                )
+            experiments = Experiments(
+                storage,
+                None if local["permission"] is None else lambda _: local["permission"],
+                None if runner is None else _CheckedRunner(runner, deadline),
+                settings=lambda _: resolve_settings([("user", local["settings"])]),
+            )
+
+        def execute(action: str) -> dict[str, Any]:
+            return experiments.execute(
+                {
+                    "schema_version": "1",
+                    "scope": request["scope"],
+                    "comparison_experiment_id": request["comparison_experiment_id"],
+                    "action": action,
+                    "background": True,
+                }
+            )
+
+        if request["action"] == "stop":
+            # Look first: a cancel that finds no run would go on with one that is stored just
+            # after it, and start that run.
+            result = execute("inspect")
+            if result["status"] != "not_found":
+                result = execute("cancel")
+        elif request["action"] == "start":
+            result = execute("inspect")
+            if result["status"] == "not_found":
+                result = execute("admit")
+                if result["status"] == "recorded":
+                    result = execute("advance")
+        else:
+            result = execute({"check": "advance", "show": "inspect"}[request["action"]])
+        if result["status"] == "not_found":
+            return _experiment_run_result(None, "experiment_not_found")
+        return _experiment_run_result(result["record"], *result["reasons"])
+    except OSError, sqlite3.Error, KeyboardInterrupt:
+        raise
+    except BaseException as error:
+        if runner is None or not runner.asked:
+            raise
+        # The runner may have begun work, so this must not look like a refused request.
+        raise OSError("the command failed after the runner was asked") from error
