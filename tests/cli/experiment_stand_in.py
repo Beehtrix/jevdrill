@@ -44,8 +44,8 @@ Where it differs from the installed command:
 
 It imports `json`, `sys` and `pathlib` and nothing else. It reads standard input and one file,
 the rows, and writes to standard output and standard error only. It runs no comparison, and
-its answers do not show that one can be run by command: this repository has no command that
-runs one.
+neither of the two commands it stands in for runs one. The command `experiment-run` runs one
+through a runner that the host supplies, and the answers here show nothing about it.
 """
 
 import json

@@ -11,7 +11,7 @@ analysis (`application.py:1274`), and makes the key-store child process
 (`integrations/archive.py:50`) fail the test if anything reaches it. Policy lifecycles
 get an injected clock too. Artifact bytes are written and compared as bytes.
 
-Citations: `docs/sanitization-contract.md` lines 30 and 31; Consiliency/jevdrill#53 and
+Citations: `docs/sanitization-contract.md` lines 32 and 33; Consiliency/jevdrill#53 and
 Consiliency/jevdrill#58.
 """
 
