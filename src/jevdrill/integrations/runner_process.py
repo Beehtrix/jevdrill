@@ -243,23 +243,35 @@ def _finish(
                 if process is not None and not job.assigned:
                     process.kill()
         elif sys.platform != "win32" and process is not None:
+            group_gone = False
             try:
                 os.killpg(process.pid, signal.SIGKILL)
             except ProcessLookupError:
-                pass
+                group_gone = True
             except PermissionError as error:
                 if sys.platform != "darwin" or error.errno != errno.EPERM:
                     raise
                 group_error = error
-            else:
-                if sys.platform == "darwin":
-                    reap_deadline = monotonic() + _REAP_SECONDS
-                    with suppress(ProcessLookupError, PermissionError):
-                        while monotonic() < reap_deadline:
-                            sleep(0.001)
-                            if monotonic() >= reap_deadline:
-                                break
-                            os.killpg(process.pid, signal.SIGKILL)
+            if sys.platform == "darwin" and not group_gone:
+                reap_deadline = monotonic() + _REAP_SECONDS
+                refused = group_error is not None
+                # Darwin can refuse a kill while a member is still being created,
+                # so only two refusals in a row end the repeats.
+                while monotonic() < reap_deadline:
+                    sleep(0.001)
+                    if monotonic() >= reap_deadline:
+                        break
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        break
+                    except PermissionError:
+                        if refused:
+                            break
+                        refused = True
+                    else:
+                        refused = False
+                        group_error = None
     finally:
         if process is not None:
             try:

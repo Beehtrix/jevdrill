@@ -126,7 +126,11 @@ def test_darwin_group_permission_error_after_reaping(monkeypatch, group_exists):
         else ProcessLookupError(errno.ESRCH, "no such process group")
     )
     calls = Mock()
-    calls.killpg.side_effect = [denied, probe_error]
+    calls.killpg.side_effect = [
+        denied,
+        PermissionError(errno.EPERM, "operation not permitted"),
+        probe_error,
+    ]
 
     def reap(*, timeout):
         process.returncode = 0
@@ -134,24 +138,46 @@ def test_darwin_group_permission_error_after_reaping(monkeypatch, group_exists):
 
     calls.wait.side_effect = reap
     process.wait = calls.wait
+    pause = Mock()
     monkeypatch.setattr(runner_process, "sys", SimpleNamespace(platform="darwin"))
     monkeypatch.setattr(runner_process, "signal", SimpleNamespace(SIGKILL=9))
     monkeypatch.setattr(runner_process, "os", SimpleNamespace(killpg=calls.killpg))
+    monkeypatch.setattr(runner_process, "sleep", pause)
     if group_exists:
         with pytest.raises(PermissionError) as raised:
             runner_process._finish(process, None)
         assert raised.value is denied
     else:
         runner_process._finish(process, None)
-    assert calls.mock_calls == [call.killpg(42, 9), call.wait(timeout=0.5), call.killpg(42, 0)]
+    timeout = calls.wait.call_args.kwargs["timeout"]
+    assert 0 < timeout <= 0.5
+    assert calls.mock_calls == [
+        call.killpg(42, 9),
+        call.killpg(42, 9),
+        call.wait(timeout=timeout),
+        call.killpg(42, 0),
+    ]
+    pause.assert_called_once_with(0.001)
 
 
-@pytest.mark.parametrize("outcome", ["refused", "gone", "limit"])
+@pytest.mark.parametrize("outcome", ["refused", "refused-once", "gone", "limit"])
 def test_darwin_group_kill_repeats_before_reaping(monkeypatch, capsys, outcome):
     process = SimpleNamespace(pid=42, returncode=None)
     calls = Mock()
     if outcome == "refused":
-        calls.killpg.side_effect = [None, None, PermissionError(errno.EPERM, "group remains")]
+        calls.killpg.side_effect = [
+            None,
+            None,
+            PermissionError(errno.EPERM, "group remains"),
+            PermissionError(errno.EPERM, "group remains"),
+        ]
+    elif outcome == "refused-once":
+        calls.killpg.side_effect = [
+            PermissionError(errno.EPERM, "group remains"),
+            None,
+            PermissionError(errno.EPERM, "group remains"),
+            PermissionError(errno.EPERM, "group remains"),
+        ]
     elif outcome == "gone":
         calls.killpg.side_effect = [None, ProcessLookupError(errno.ESRCH, "group is gone")]
 
@@ -180,7 +206,7 @@ def test_darwin_group_kill_repeats_before_reaping(monkeypatch, capsys, outcome):
         assert 2 <= kills <= 10
         assert timeout == 0
     else:
-        assert kills == {"refused": 3, "gone": 2}[outcome]
+        assert kills == {"refused": 4, "refused-once": 4, "gone": 2}[outcome]
         assert 0 <= timeout <= 0.5
     assert calls.mock_calls == [call.killpg(42, 9)] * kills + [call.wait(timeout=timeout)]
     assert pause.call_args_list[: kills - 1] == [call(0.001)] * (kills - 1)
