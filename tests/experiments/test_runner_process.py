@@ -1,3 +1,4 @@
+import ast
 import errno
 import gc
 import json
@@ -297,9 +298,9 @@ def test_darwin_killer_command(monkeypatch):
     assert status == runner_process._GROUP_REFUSED
     popen.assert_called_once()
     (command,), options = popen.call_args
-    assert command[:3] == [sys.executable, "-I", runner_process.__file__]
-    assert command[3:5] == ["42", str(os.getpid())]
-    assert 0 < float(command[5]) < 0.5
+    assert command[:4] == [sys.executable, "-I", "-S", runner_process.__file__]
+    assert command[4:6] == ["42", str(os.getpid())]
+    assert 0 < float(command[6]) < 0.5
     names = runner_process._WINDOWS_ENV if sys.platform == "win32" else runner_process._POSIX_ENV
     assert options == {
         "cwd": "/",
@@ -311,6 +312,36 @@ def test_darwin_killer_command(monkeypatch):
         "stderr": subprocess.DEVNULL,
         "start_new_session": True,
     }
+
+
+def test_killer_file_loads_the_standard_library_only():
+    # No process has the parent 0, so the file sends no kill on Darwin either.
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", runner_process.__file__, "2147483647", "0", "0"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=20,
+        check=False,
+    )
+    if sys.platform == "darwin":
+        assert result.returncode == runner_process._CALLER_GONE
+    else:
+        assert result.returncode == 1
+        assert b"only Darwin repeats the kill" in result.stderr
+
+
+def test_no_own_reason_begins_runner_():
+    package = Path(runner_process.__file__).resolve().parents[1]
+    files = sorted(package.rglob("*.py"))
+    assert package / "experiments.py" in files
+    reasons = {
+        node.value
+        for file in files
+        for node in ast.walk(ast.parse(file.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    }
+    assert "experiment_host_unavailable" in reasons
+    assert [reason for reason in reasons if runner_process._REFUSAL.fullmatch(reason)] == []
 
 
 def _group_gone(group):

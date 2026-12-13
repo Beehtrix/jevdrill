@@ -3,26 +3,29 @@
 from __future__ import annotations
 
 import errno
+import json
 import math
 import os
+import re
 import signal
 import stat
 import subprocess
 import sys
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from threading import Condition, Thread, current_thread, main_thread
 from time import monotonic, sleep
 from types import FrameType
-from typing import IO, TYPE_CHECKING, Protocol
+from typing import IO, TYPE_CHECKING, Any, Protocol
 
 _WINDOWS_ENV = ("SYSTEMROOT", "WINDIR", "TEMP", "TMP")
 _POSIX_ENV = ("TMPDIR",)
 _REAP_SECONDS = 0.5
 
-# The Darwin killer is this file, run as a program. It repeats the kill for less than
+# The Darwin killer is this file, run as a program, so this file loads nothing outside the
+# standard library until a function needs it. The killer repeats the kill for less than
 # _REAP_SECONDS, which leaves time to start it and to collect the leader.
-_KILLER = (sys.executable, "-I", os.path.abspath(__file__))
+_KILLER = (sys.executable, "-I", "-S", os.path.abspath(__file__))
 _KILL_SECONDS = 0.3
 # Exit statuses of the killer. Python's own statuses for a failed program are none of these.
 _GROUP_GONE = 16
@@ -32,6 +35,12 @@ _CALLER_GONE = 19
 _NEVER_DELIVERED = 4  # Added to one of the first three when every kill was refused.
 _ENDINGS = (_GROUP_GONE, _GROUP_REFUSED, _TIME_USED)
 _NOT_COLLECTED = 2**31
+
+_ANSWER_BYTES = 1_000_000
+_ANSWER_DEPTH = 64
+# The answer of the command has room for the rest of its layout.
+_RECORD_BYTES = 990_000
+_REFUSAL = re.compile(r"runner_[a-z_]{1,57}")
 
 if TYPE_CHECKING:
 
@@ -633,6 +642,129 @@ if sys.platform == "win32":
                 _check(_end_job(self.handle, 1))
             finally:
                 _check(_close(self.handle))
+
+
+def _answer_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def _finite(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("nonfinite JSON number")
+    return value
+
+
+def _decode_answer(data: bytes) -> dict[str, Any]:
+    """Decode one JSON object; the outermost object is depth 1."""
+    answer = json.loads(
+        data.decode("utf-8"),
+        object_pairs_hook=_answer_object,
+        parse_constant=_finite,
+        parse_float=_finite,
+    )
+    if not isinstance(answer, dict):
+        raise TypeError("JSON object required")
+    level: list[Any] = [answer]
+    depth = 0
+    while level:
+        depth += 1
+        if depth > _ANSWER_DEPTH:
+            raise ValueError("JSON nested too deep")
+        level = [
+            item
+            for value in level
+            for item in (value.values() if isinstance(value, dict) else value)
+            if isinstance(item, dict | list)
+        ]
+    return answer
+
+
+class ProcessRunner:
+    """Ask a separate program for each step of a comparison run."""
+
+    def __init__(
+        self, program: str, arguments: Sequence[str], command_version: int, deadline: float
+    ) -> None:
+        self.program = program
+        self.arguments = arguments
+        self.command_version = command_version
+        self.deadline = deadline
+        self.asked = False  # True from just before the first start of the program is tried.
+
+    def prepare(self, experiment: Mapping[str, Any], deadline_ms: int) -> Mapping[str, Any]:
+        return self._ask("prepare", deadline_ms, experiment, None)
+
+    def start(self, experiment: Mapping[str, Any], record: Mapping[str, Any]) -> Mapping[str, Any]:
+        return self._ask("start", record["deadline_ms"], experiment, record)
+
+    def poll(self, record: Mapping[str, Any]) -> Mapping[str, Any]:
+        return self._ask("poll", record["deadline_ms"], None, record)
+
+    def cancel(self, record: Mapping[str, Any]) -> Mapping[str, Any]:
+        return self._ask("cancel", record["deadline_ms"], None, record)
+
+    def _ask(
+        self,
+        step: str,
+        run_deadline_ms: int,
+        experiment: Mapping[str, Any] | None,
+        record: Mapping[str, Any] | None,
+    ) -> Mapping[str, Any]:
+        """Return the answer, or raise ContractError for a refusal and OSError for no answer."""
+        from ..contracts import ContractError, parse_contract
+
+        answer_within_ms = math.floor((self.deadline - monotonic()) * 1000)
+        if answer_within_ms < 1:
+            raise TimeoutError("no time is left to ask the runner")
+        call = parse_contract(
+            "ExperimentRunnerCall",
+            {
+                "schema_version": "1",
+                "command_version": self.command_version,
+                "step": step,
+                "answer_within_ms": answer_within_ms,
+                "run_deadline_ms": run_deadline_ms,
+                "experiment": experiment,
+                "record": record,
+            },
+        ).payload()
+        input_bytes = json.dumps(call, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self.asked = True
+        status, data = run_program(
+            self.program,
+            self.arguments,
+            os.path.dirname(self.program),
+            input_bytes,
+            self.deadline,
+            _ANSWER_BYTES,
+        )
+        reason: str | None = None
+        try:
+            answer = _decode_answer(data)
+            if status == 2:
+                reason = parse_contract("ExperimentRunnerRefusal", answer).payload()["reason"]
+                if reason is None or not _REFUSAL.fullmatch(reason):
+                    raise ValueError("unknown form of refusal")
+            elif status != 0:
+                raise ValueError("unknown exit status")
+            elif record is not None:
+                # ASCII with escapes, as the command writes its answer.
+                written = json.dumps({**record, "receipt": answer}, separators=(",", ":"))
+                if len(written) > _RECORD_BYTES:
+                    raise ValueError("receipt too large")
+        except KeyboardInterrupt:
+            raise
+        except BaseException as error:
+            raise OSError("the runner gave no answer") from error
+        if reason is not None:
+            raise ContractError(reason)
+        return answer
 
 
 if __name__ == "__main__":
