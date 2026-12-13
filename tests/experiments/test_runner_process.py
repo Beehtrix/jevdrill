@@ -341,11 +341,33 @@ def test_darwin_unknown_ending_leaves_the_leader(monkeypatch, failure):
     killpg.assert_not_called()
     process.wait.assert_not_called()
     assert process.returncode is not None
-    process.stdin.close.assert_called_once_with()
-    process.stdout.close.assert_called_once_with()
+    process.stdin.close.assert_not_called()
+    process.stdout.close.assert_not_called()
     killer.stdin.write.assert_called_once_with(b"42\n")
     killer.stdin.close.assert_called()
     killer.stdout.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize("close_pipes", [False, True], ids=["after-exchange", "at-start"])
+def test_darwin_late_killer_leaves_the_pipes_to_their_threads(monkeypatch, close_pipes):
+    process = SimpleNamespace(pid=42, returncode=None, stdin=Mock(), stdout=Mock(), wait=Mock())
+    killer = _StandInKiller(lambda _: ([], None))
+    killer.stdout.read.side_effect = lambda _: None
+    killpg = Mock()
+    _stand_in_darwin(monkeypatch, killpg)
+    start = _no_start(monkeypatch)
+    options = {"close_pipes": True} if close_pipes else {}
+
+    with pytest.raises(OSError, match="external program group was not ended in time"):
+        runner_process._finish(process, None, killer, **options)
+
+    assert process.stdin.close.call_count == close_pipes
+    assert process.stdout.close.call_count == close_pipes
+    process.wait.assert_not_called()
+    assert process.returncode == runner_process._NOT_COLLECTED
+    assert killer.lines == [b"42\n"]
+    start.assert_not_called()
+    killpg.assert_not_called()
 
 
 def test_darwin_killer_command(monkeypatch):

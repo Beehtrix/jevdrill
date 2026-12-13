@@ -443,10 +443,13 @@ def _finish_with_killer(
         if process is None:
             return
         try:
-            # On Darwin the kill itself can wait without limit while a member starts a program
-            # from storage that does not answer, and a process cannot end while one of its
-            # threads waits so. A look with signal 0 waits in the same way. So only the killer
-            # calls killpg, and it runs already, as a new process may be refused by now.
+            # On Darwin the kill itself can wait without limit. While a member is at the last
+            # step of starting a program, the system makes each look-up of that member wait
+            # until the step is over, and the step first waits until everyone else who uses that
+            # process has let go of it. No clock ends either wait, and a process cannot end while
+            # one of its threads waits so. A look with signal 0 waits in the same way. So only
+            # the killer calls killpg, and it runs already, as a new process may be refused by
+            # now.
             every_kill_refused = _end_group(killer, process.pid, deadline)
             collect = True
         finally:
@@ -455,7 +458,8 @@ def _finish_with_killer(
                 # Popen neither waits for nor polls a process that has a status, also when it
                 # is deleted, so nothing collects this one while the calling process lives.
                 process.returncode = _NOT_COLLECTED
-                close_pipes = True
+                # After an exchange its threads may still use the pipes, so they are left open
+                # here: a close could wait, or free a descriptor that a thread is about to use.
             try:
                 if close_pipes and process.stdin is not None and process.stdout is not None:
                     try:
