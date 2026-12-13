@@ -2516,5 +2516,707 @@
       "task_id": "00000000-0000-4000-8000-000000000001"
     },
     "accepted": false
+  },
+  {
+    "id": "run-request-start",
+    "contract": "ExperimentRunRequest",
+    "accepted": true,
+    "payload": {
+      "schema_version": "1",
+      "scope": {
+        "project_id": "b8bcfff7-0642-4594-b7ae-824612c56981",
+        "workspace_id": "b28892aa-7d44-4dc9-8960-172b3be3f94e",
+        "producer": "fixture",
+        "operation": "route"
+      },
+      "comparison_experiment_id": "00000000-0000-4000-8000-00000000000a",
+      "action": "start",
+      "expected_command_version": 1
+    }
+  },
+  {
+    "id": "run-request-show-no-expected-version",
+    "contract": "ExperimentRunRequest",
+    "accepted": true,
+    "payload": {
+      "schema_version": "1",
+      "scope": {
+        "project_id": "b8bcfff7-0642-4594-b7ae-824612c56981",
+        "workspace_id": "b28892aa-7d44-4dc9-8960-172b3be3f94e",
+        "producer": "fixture",
+        "operation": "route"
+      },
+      "comparison_experiment_id": "00000000-0000-4000-8000-00000000000a",
+      "action": "show",
+      "expected_command_version": null
+    }
+  },
+  {
+    "id": "run-request-expected-version-below-zero",
+    "contract": "ExperimentRunRequest",
+    "accepted": true,
+    "payload": {
+      "schema_version": "1",
+      "scope": {
+        "project_id": "b8bcfff7-0642-4594-b7ae-824612c56981",
+        "workspace_id": "b28892aa-7d44-4dc9-8960-172b3be3f94e",
+        "producer": "fixture",
+        "operation": "route"
+      },
+      "comparison_experiment_id": "00000000-0000-4000-8000-00000000000a",
+      "action": "start",
+      "expected_command_version": -1
+    }
+  },
+  {
+    "id": "run-request-unknown-action",
+    "contract": "ExperimentRunRequest",
+    "accepted": false,
+    "payload": {
+      "schema_version": "1",
+      "scope": {
+        "project_id": "b8bcfff7-0642-4594-b7ae-824612c56981",
+        "workspace_id": "b28892aa-7d44-4dc9-8960-172b3be3f94e",
+        "producer": "fixture",
+        "operation": "route"
+      },
+      "comparison_experiment_id": "00000000-0000-4000-8000-00000000000a",
+      "action": "advance",
+      "expected_command_version": 1
+    }
+  },
+  {
+    "id": "run-request-unknown-field",
+    "contract": "ExperimentRunRequest",
+    "accepted": false,
+    "payload": {
+      "schema_version": "1",
+      "scope": {
+        "project_id": "b8bcfff7-0642-4594-b7ae-824612c56981",
+        "workspace_id": "b28892aa-7d44-4dc9-8960-172b3be3f94e",
+        "producer": "fixture",
+        "operation": "route"
+      },
+      "comparison_experiment_id": "00000000-0000-4000-8000-00000000000a",
+      "action": "start",
+      "expected_command_version": 1,
+      "undeclared": true
+    }
+  },
+  {
+    "id": "run-request-upper-case-id",
+    "contract": "ExperimentRunRequest",
+    "accepted": false,
+    "payload": {
+      "schema_version": "1",
+      "scope": {
+        "project_id": "b8bcfff7-0642-4594-b7ae-824612c56981",
+        "workspace_id": "b28892aa-7d44-4dc9-8960-172b3be3f94e",
+        "producer": "fixture",
+        "operation": "route"
+      },
+      "comparison_experiment_id": "00000000-0000-4000-8000-00000000000A",
+      "action": "start",
+      "expected_command_version": 1
+    }
+  },
+  {
+    "id": "run-request-fraction-version",
+    "contract": "ExperimentRunRequest",
+    "accepted": false,
+    "payload": {
+      "schema_version": "1",
+      "scope": {
+        "project_id": "b8bcfff7-0642-4594-b7ae-824612c56981",
+        "workspace_id": "b28892aa-7d44-4dc9-8960-172b3be3f94e",
+        "producer": "fixture",
+        "operation": "route"
+      },
+      "comparison_experiment_id": "00000000-0000-4000-8000-00000000000a",
+      "action": "start",
+      "expected_command_version": 1.5
+    }
+  },
+  {
+    "id": "run-result-recorded",
+    "contract": "ExperimentRunResult",
+    "accepted": true,
+    "payload": {
+      "schema_version": "1",
+      "command_version": 1,
+      "status": "recorded",
+      "reasons": [],
+      "record": {
+        "comparison_experiment_id": "00000000-0000-4000-8000-000000000001",
+        "task_id": "00000000-0000-4000-8000-000000000001",
+        "experiment_digest": "367972ce2e213cd500e82c9d7ef956639112a1217e3e38dee6b48b98e70e0fdd",
+        "authorization_revision": "owner-v1",
+        "authorization_digest": "82f923a2aae2fda0fcbc6cab0c3584a65564d472d238b639c89bd8872b008fd1",
+        "dispatch_token": "3421cb5b-816f-4be0-ae95-f799059c4f21",
+        "harness_id": "fixture",
+        "reserved_microusd": 600000,
+        "admitted_at_ms": 1000000,
+        "observed_at_ms": 1000000,
+        "deadline_ms": 1120000,
+        "execution_status": "accepted",
+        "receipt": null
+      }
+    }
+  },
+  {
+    "id": "run-result-denied-no-record",
+    "contract": "ExperimentRunResult",
+    "accepted": true,
+    "payload": {
+      "schema_version": "1",
+      "command_version": 1,
+      "status": "denied",
+      "reasons": [
+        "command_version_mismatch"
+      ],
+      "record": null
+    }
+  },
+  {
+    "id": "run-result-unknown-status",
+    "contract": "ExperimentRunResult",
+    "accepted": false,
+    "payload": {
+      "schema_version": "1",
+      "command_version": 1,
+      "status": "not_found",
+      "reasons": [],
+      "record": {
+        "comparison_experiment_id": "00000000-0000-4000-8000-000000000001",
+        "task_id": "00000000-0000-4000-8000-000000000001",
+        "experiment_digest": "367972ce2e213cd500e82c9d7ef956639112a1217e3e38dee6b48b98e70e0fdd",
+        "authorization_revision": "owner-v1",
+        "authorization_digest": "82f923a2aae2fda0fcbc6cab0c3584a65564d472d238b639c89bd8872b008fd1",
+        "dispatch_token": "3421cb5b-816f-4be0-ae95-f799059c4f21",
+        "harness_id": "fixture",
+        "reserved_microusd": 600000,
+        "admitted_at_ms": 1000000,
+        "observed_at_ms": 1000000,
+        "deadline_ms": 1120000,
+        "execution_status": "accepted",
+        "receipt": null
+      }
+    }
+  },
+  {
+    "id": "run-result-no-command-version",
+    "contract": "ExperimentRunResult",
+    "accepted": false,
+    "payload": {
+      "schema_version": "1",
+      "status": "recorded",
+      "reasons": [],
+      "record": {
+        "comparison_experiment_id": "00000000-0000-4000-8000-000000000001",
+        "task_id": "00000000-0000-4000-8000-000000000001",
+        "experiment_digest": "367972ce2e213cd500e82c9d7ef956639112a1217e3e38dee6b48b98e70e0fdd",
+        "authorization_revision": "owner-v1",
+        "authorization_digest": "82f923a2aae2fda0fcbc6cab0c3584a65564d472d238b639c89bd8872b008fd1",
+        "dispatch_token": "3421cb5b-816f-4be0-ae95-f799059c4f21",
+        "harness_id": "fixture",
+        "reserved_microusd": 600000,
+        "admitted_at_ms": 1000000,
+        "observed_at_ms": 1000000,
+        "deadline_ms": 1120000,
+        "execution_status": "accepted",
+        "receipt": null
+      }
+    }
+  },
+  {
+    "id": "runner-call-prepare",
+    "contract": "ExperimentRunnerCall",
+    "accepted": true,
+    "payload": {
+      "schema_version": "1",
+      "command_version": 1,
+      "step": "prepare",
+      "answer_within_ms": 5000,
+      "run_deadline_ms": 1120000,
+      "experiment": {
+        "assignment_policy": "fixture",
+        "assignment_probabilities": {},
+        "authorization_revision": null,
+        "candidate_plans": [
+          {
+            "access_route": "fixture",
+            "execution_plan_id": "00000000-0000-4000-8000-000000000001",
+            "execution_target_id": "fixture",
+            "guidance_action": "none",
+            "harness_id": "fixture",
+            "model_id": "fixture",
+            "native_effort": {
+              "kind": "explicit",
+              "native_value": "fixture"
+            },
+            "optional_guidance": [],
+            "predecessor_plan_id": null,
+            "provider": "fixture",
+            "required_capabilities": [],
+            "required_guidance": [],
+            "resolved_model_revision": null
+          },
+          {
+            "access_route": "fixture",
+            "execution_plan_id": "00000000-0000-4000-8000-000000000002",
+            "execution_target_id": "fixture",
+            "guidance_action": "none",
+            "harness_id": "fixture",
+            "model_id": "fixture",
+            "native_effort": {
+              "kind": "explicit",
+              "native_value": "fixture"
+            },
+            "optional_guidance": [],
+            "predecessor_plan_id": null,
+            "provider": "fixture",
+            "required_capabilities": [],
+            "required_guidance": [],
+            "resolved_model_revision": null
+          }
+        ],
+        "comparison_experiment_id": "00000000-0000-4000-8000-000000000001",
+        "context_hash": "fixture",
+        "context_ref": "fixture",
+        "evaluator_ref": "fixture",
+        "execution_path": "internal",
+        "experiment_state": "proposed",
+        "host_accepted": false,
+        "isolation_ref": "fixture",
+        "limits": {
+          "cpu_limit": 1,
+          "daily_spend": null,
+          "max_candidates": 2,
+          "max_concurrency": 1,
+          "max_duration_ms": 1,
+          "memory_limit_bytes": 1,
+          "per_experiment_spend": null
+        },
+        "optimization_objectives": [],
+        "rubric_revision": "fixture",
+        "schema_version": "1",
+        "task_id": "00000000-0000-4000-8000-000000000001"
+      },
+      "record": null
+    }
+  },
+  {
+    "id": "runner-call-poll",
+    "contract": "ExperimentRunnerCall",
+    "accepted": true,
+    "payload": {
+      "schema_version": "1",
+      "command_version": 1,
+      "step": "poll",
+      "answer_within_ms": 5000,
+      "run_deadline_ms": 1120000,
+      "experiment": null,
+      "record": {
+        "comparison_experiment_id": "00000000-0000-4000-8000-000000000001",
+        "task_id": "00000000-0000-4000-8000-000000000001",
+        "experiment_digest": "367972ce2e213cd500e82c9d7ef956639112a1217e3e38dee6b48b98e70e0fdd",
+        "authorization_revision": "owner-v1",
+        "authorization_digest": "82f923a2aae2fda0fcbc6cab0c3584a65564d472d238b639c89bd8872b008fd1",
+        "dispatch_token": "3421cb5b-816f-4be0-ae95-f799059c4f21",
+        "harness_id": "fixture",
+        "reserved_microusd": 600000,
+        "admitted_at_ms": 1000000,
+        "observed_at_ms": 1000000,
+        "deadline_ms": 1120000,
+        "execution_status": "accepted",
+        "receipt": null
+      }
+    }
+  },
+  {
+    "id": "runner-call-answer-within-zero",
+    "contract": "ExperimentRunnerCall",
+    "accepted": false,
+    "payload": {
+      "schema_version": "1",
+      "command_version": 1,
+      "step": "poll",
+      "answer_within_ms": 0,
+      "run_deadline_ms": 1120000,
+      "experiment": null,
+      "record": {
+        "comparison_experiment_id": "00000000-0000-4000-8000-000000000001",
+        "task_id": "00000000-0000-4000-8000-000000000001",
+        "experiment_digest": "367972ce2e213cd500e82c9d7ef956639112a1217e3e38dee6b48b98e70e0fdd",
+        "authorization_revision": "owner-v1",
+        "authorization_digest": "82f923a2aae2fda0fcbc6cab0c3584a65564d472d238b639c89bd8872b008fd1",
+        "dispatch_token": "3421cb5b-816f-4be0-ae95-f799059c4f21",
+        "harness_id": "fixture",
+        "reserved_microusd": 600000,
+        "admitted_at_ms": 1000000,
+        "observed_at_ms": 1000000,
+        "deadline_ms": 1120000,
+        "execution_status": "accepted",
+        "receipt": null
+      }
+    }
+  },
+  {
+    "id": "runner-call-answer-within-5001",
+    "contract": "ExperimentRunnerCall",
+    "accepted": false,
+    "payload": {
+      "schema_version": "1",
+      "command_version": 1,
+      "step": "poll",
+      "answer_within_ms": 5001,
+      "run_deadline_ms": 1120000,
+      "experiment": null,
+      "record": {
+        "comparison_experiment_id": "00000000-0000-4000-8000-000000000001",
+        "task_id": "00000000-0000-4000-8000-000000000001",
+        "experiment_digest": "367972ce2e213cd500e82c9d7ef956639112a1217e3e38dee6b48b98e70e0fdd",
+        "authorization_revision": "owner-v1",
+        "authorization_digest": "82f923a2aae2fda0fcbc6cab0c3584a65564d472d238b639c89bd8872b008fd1",
+        "dispatch_token": "3421cb5b-816f-4be0-ae95-f799059c4f21",
+        "harness_id": "fixture",
+        "reserved_microusd": 600000,
+        "admitted_at_ms": 1000000,
+        "observed_at_ms": 1000000,
+        "deadline_ms": 1120000,
+        "execution_status": "accepted",
+        "receipt": null
+      }
+    }
+  },
+  {
+    "id": "runner-call-unknown-step",
+    "contract": "ExperimentRunnerCall",
+    "accepted": false,
+    "payload": {
+      "schema_version": "1",
+      "command_version": 1,
+      "step": "stop",
+      "answer_within_ms": 5000,
+      "run_deadline_ms": 1120000,
+      "experiment": null,
+      "record": {
+        "comparison_experiment_id": "00000000-0000-4000-8000-000000000001",
+        "task_id": "00000000-0000-4000-8000-000000000001",
+        "experiment_digest": "367972ce2e213cd500e82c9d7ef956639112a1217e3e38dee6b48b98e70e0fdd",
+        "authorization_revision": "owner-v1",
+        "authorization_digest": "82f923a2aae2fda0fcbc6cab0c3584a65564d472d238b639c89bd8872b008fd1",
+        "dispatch_token": "3421cb5b-816f-4be0-ae95-f799059c4f21",
+        "harness_id": "fixture",
+        "reserved_microusd": 600000,
+        "admitted_at_ms": 1000000,
+        "observed_at_ms": 1000000,
+        "deadline_ms": 1120000,
+        "execution_status": "accepted",
+        "receipt": null
+      }
+    }
+  },
+  {
+    "id": "runner-refusal-shortest",
+    "contract": "ExperimentRunnerRefusal",
+    "accepted": true,
+    "payload": {
+      "schema_version": "1",
+      "status": "refused",
+      "reason": "runner_a"
+    }
+  },
+  {
+    "id": "runner-refusal-longest",
+    "contract": "ExperimentRunnerRefusal",
+    "accepted": true,
+    "payload": {
+      "schema_version": "1",
+      "status": "refused",
+      "reason": "runner_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "id": "runner-refusal-one-too-long",
+    "contract": "ExperimentRunnerRefusal",
+    "accepted": false,
+    "payload": {
+      "schema_version": "1",
+      "status": "refused",
+      "reason": "runner_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "id": "runner-refusal-other-prefix",
+    "contract": "ExperimentRunnerRefusal",
+    "accepted": false,
+    "payload": {
+      "schema_version": "1",
+      "status": "refused",
+      "reason": "experiment_host_unavailable"
+    }
+  },
+  {
+    "id": "local-file-whole",
+    "contract": "ExperimentLocalFile",
+    "accepted": true,
+    "payload": {
+      "schema_version": "1",
+      "store": "/fixture/store.sqlite3",
+      "runner": {
+        "program": "/fixture/bin/runner",
+        "arguments": [
+          "fixture"
+        ]
+      },
+      "permission": {
+        "schema_version": "1",
+        "authorization_revision": "owner-v1",
+        "scope": {
+          "project_id": "b8bcfff7-0642-4594-b7ae-824612c56981",
+          "workspace_id": "b28892aa-7d44-4dc9-8960-172b3be3f94e",
+          "producer": "fixture",
+          "operation": "route"
+        },
+        "enabled": true,
+        "task_ids": [
+          "00000000-0000-4000-8000-000000000001"
+        ],
+        "allowed_providers": [
+          "fixture"
+        ],
+        "allowed_harnesses": [
+          "fixture"
+        ],
+        "allowed_execution_paths": [
+          "internal"
+        ],
+        "allowed_isolation_refs": [
+          "fixture"
+        ],
+        "background_allowed": false,
+        "local_only": true,
+        "expires_at": "2099-01-01T00:00:00Z",
+        "limits": {
+          "cpu_limit": 2,
+          "daily_spend": {
+            "amount": "5",
+            "currency": "USD"
+          },
+          "max_candidates": 2,
+          "max_concurrency": 1,
+          "max_duration_ms": 120000,
+          "memory_limit_bytes": 2147483648,
+          "per_experiment_spend": {
+            "amount": "1",
+            "currency": "USD"
+          }
+        },
+        "total_spend_microusd": 5000000
+      },
+      "settings": {
+        "experiment_enabled": true
+      }
+    }
+  },
+  {
+    "id": "local-file-no-runner-no-permission",
+    "contract": "ExperimentLocalFile",
+    "accepted": true,
+    "payload": {
+      "schema_version": "1",
+      "store": "/fixture/store.sqlite3",
+      "runner": null,
+      "permission": null,
+      "settings": {}
+    }
+  },
+  {
+    "id": "local-file-runner-unknown-field",
+    "contract": "ExperimentLocalFile",
+    "accepted": false,
+    "payload": {
+      "schema_version": "1",
+      "store": "/fixture/store.sqlite3",
+      "runner": {
+        "program": "/fixture/bin/runner",
+        "arguments": [
+          "fixture"
+        ],
+        "undeclared": true
+      },
+      "permission": {
+        "schema_version": "1",
+        "authorization_revision": "owner-v1",
+        "scope": {
+          "project_id": "b8bcfff7-0642-4594-b7ae-824612c56981",
+          "workspace_id": "b28892aa-7d44-4dc9-8960-172b3be3f94e",
+          "producer": "fixture",
+          "operation": "route"
+        },
+        "enabled": true,
+        "task_ids": [
+          "00000000-0000-4000-8000-000000000001"
+        ],
+        "allowed_providers": [
+          "fixture"
+        ],
+        "allowed_harnesses": [
+          "fixture"
+        ],
+        "allowed_execution_paths": [
+          "internal"
+        ],
+        "allowed_isolation_refs": [
+          "fixture"
+        ],
+        "background_allowed": false,
+        "local_only": true,
+        "expires_at": "2099-01-01T00:00:00Z",
+        "limits": {
+          "cpu_limit": 2,
+          "daily_spend": {
+            "amount": "5",
+            "currency": "USD"
+          },
+          "max_candidates": 2,
+          "max_concurrency": 1,
+          "max_duration_ms": 120000,
+          "memory_limit_bytes": 2147483648,
+          "per_experiment_spend": {
+            "amount": "1",
+            "currency": "USD"
+          }
+        },
+        "total_spend_microusd": 5000000
+      },
+      "settings": {
+        "experiment_enabled": true
+      }
+    }
+  },
+  {
+    "id": "local-file-no-settings",
+    "contract": "ExperimentLocalFile",
+    "accepted": false,
+    "payload": {
+      "schema_version": "1",
+      "store": "/fixture/store.sqlite3",
+      "runner": {
+        "program": "/fixture/bin/runner",
+        "arguments": [
+          "fixture"
+        ]
+      },
+      "permission": {
+        "schema_version": "1",
+        "authorization_revision": "owner-v1",
+        "scope": {
+          "project_id": "b8bcfff7-0642-4594-b7ae-824612c56981",
+          "workspace_id": "b28892aa-7d44-4dc9-8960-172b3be3f94e",
+          "producer": "fixture",
+          "operation": "route"
+        },
+        "enabled": true,
+        "task_ids": [
+          "00000000-0000-4000-8000-000000000001"
+        ],
+        "allowed_providers": [
+          "fixture"
+        ],
+        "allowed_harnesses": [
+          "fixture"
+        ],
+        "allowed_execution_paths": [
+          "internal"
+        ],
+        "allowed_isolation_refs": [
+          "fixture"
+        ],
+        "background_allowed": false,
+        "local_only": true,
+        "expires_at": "2099-01-01T00:00:00Z",
+        "limits": {
+          "cpu_limit": 2,
+          "daily_spend": {
+            "amount": "5",
+            "currency": "USD"
+          },
+          "max_candidates": 2,
+          "max_concurrency": 1,
+          "max_duration_ms": 120000,
+          "memory_limit_bytes": 2147483648,
+          "per_experiment_spend": {
+            "amount": "1",
+            "currency": "USD"
+          }
+        },
+        "total_spend_microusd": 5000000
+      }
+    }
+  },
+  {
+    "id": "local-file-unknown-format",
+    "contract": "ExperimentLocalFile",
+    "accepted": false,
+    "payload": {
+      "schema_version": "2",
+      "store": "/fixture/store.sqlite3",
+      "runner": {
+        "program": "/fixture/bin/runner",
+        "arguments": [
+          "fixture"
+        ]
+      },
+      "permission": {
+        "schema_version": "1",
+        "authorization_revision": "owner-v1",
+        "scope": {
+          "project_id": "b8bcfff7-0642-4594-b7ae-824612c56981",
+          "workspace_id": "b28892aa-7d44-4dc9-8960-172b3be3f94e",
+          "producer": "fixture",
+          "operation": "route"
+        },
+        "enabled": true,
+        "task_ids": [
+          "00000000-0000-4000-8000-000000000001"
+        ],
+        "allowed_providers": [
+          "fixture"
+        ],
+        "allowed_harnesses": [
+          "fixture"
+        ],
+        "allowed_execution_paths": [
+          "internal"
+        ],
+        "allowed_isolation_refs": [
+          "fixture"
+        ],
+        "background_allowed": false,
+        "local_only": true,
+        "expires_at": "2099-01-01T00:00:00Z",
+        "limits": {
+          "cpu_limit": 2,
+          "daily_spend": {
+            "amount": "5",
+            "currency": "USD"
+          },
+          "max_candidates": 2,
+          "max_concurrency": 1,
+          "max_duration_ms": 120000,
+          "memory_limit_bytes": 2147483648,
+          "per_experiment_spend": {
+            "amount": "1",
+            "currency": "USD"
+          }
+        },
+        "total_spend_microusd": 5000000
+      },
+      "settings": {
+        "experiment_enabled": true
+      }
+    }
   }
 ]

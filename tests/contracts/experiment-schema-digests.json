@@ -4,7 +4,12 @@
   "ExperimentExecutionRequest.json": "e9b3a2c565234a2dd8edc0e812ce7c9559a0c03e9a02047e54b2f913fd8ca57a",
   "ExperimentExecutionResult.json": "e72c66d179e0d2dd78f4483dc2a8e75cd4e29185246a6b4a3f57e386a361c7ee",
   "ExperimentHostReceipt.json": "941651d011eb27bef63cd069c651399b1253f64ca9ac3ff53e9a506023a4a057",
+  "ExperimentLocalFile.json": "9faed0197d9d464282f123324a5348b4f2c1b62837284c90016915eca89a54e1",
   "ExperimentReadiness.json": "b880579a7fb65eb32be697081d2cf7fa78ec42e85ceb2120e7af7075e19ca77d",
   "ExperimentRequest.json": "954e9c3e9116fdd8a7dd06532367eb8d655d87d0cc30e17a664c99435902fb7d",
-  "ExperimentResult.json": "05505852139a6cb84297021a7718e5b32713d01f9b874c49305cc0fade75817b"
+  "ExperimentResult.json": "05505852139a6cb84297021a7718e5b32713d01f9b874c49305cc0fade75817b",
+  "ExperimentRunRequest.json": "71acab0b8ae435048598e93e716fb9f74f434b978b638b9fb3a6ad2f2e77b0ac",
+  "ExperimentRunResult.json": "659956b9d58351734ad9aea1aed59734b3315dcb34e74c63f1b748b1a66c1aa0",
+  "ExperimentRunnerCall.json": "c407b46a4c3dec4f10347befb3a92c5577f4a5f4f70bb7871f338db9ff622338",
+  "ExperimentRunnerRefusal.json": "ee77e50ee20e47383538d17a1e0a5b149012671498d25f59688dd5a7e153e7b5"
 }

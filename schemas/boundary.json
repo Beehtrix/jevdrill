@@ -77,7 +77,12 @@
     "ExperimentResult",
     "QualityCalibration",
     "PolicyEvaluation",
-    "PolicyAssessment"
+    "PolicyAssessment",
+    "ExperimentRunRequest",
+    "ExperimentRunResult",
+    "ExperimentRunnerCall",
+    "ExperimentRunnerRefusal",
+    "ExperimentLocalFile"
   ],
   "event_transitions": {
     "canceled": [],
@@ -405,6 +410,13 @@
       "maxLength": 200,
       "minLength": 1
     },
+    "ExperimentRunnerCall.answer_within_ms": {
+      "maximum": 5000,
+      "minimum": 1
+    },
+    "ExperimentRunnerRefusal.reason": {
+      "pattern": "^runner_[a-z_]{1,57}$"
+    },
     "HardConstraints.context_token_limit": {
       "minimum": 1
     },
@@ -665,7 +677,8 @@
     "ExperimentHostReceipt.preferred_plan_id",
     "ExperimentExecutionRecord.comparison_experiment_id",
     "ExperimentExecutionRecord.task_id",
-    "ExperimentExecutionRecord.dispatch_token"
+    "ExperimentExecutionRecord.dispatch_token",
+    "ExperimentRunRequest.comparison_experiment_id"
   ],
   "omittable": {
     "CandidateSnapshot": [

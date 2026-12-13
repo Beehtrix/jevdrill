@@ -7,15 +7,15 @@
     },
     {
       "relative_path": "__init__.py",
-      "sha256": "801ac5ba765c95bac674380601303071a14d700b453831621619eda866f7dccc"
+      "sha256": "84abce5b31a481f8d2bb84cbe40a3d6fd052eb426bc8486a58bb95033567894d"
     },
     {
       "relative_path": "__init__.pyi",
-      "sha256": "df92212eb56659bb84138a80002a4aab628c54558cc63b1437e55c20cdde7fe4"
+      "sha256": "c3453145cc16822accb4be0a26643f600cb6a4a1995d05ce60b9a96278a1fa66"
     },
     {
       "relative_path": "_baml_sources.py",
-      "sha256": "8ef3bcd9222da0dc08477cb622585f1ab6b696b064d8dc0e18a356e5b91764e6"
+      "sha256": "f6d09d3e6b30e14f0e9e3fe46e1aac3ba7a3eafaf80632f221d20a7efa88f395"
     },
     {
       "relative_path": "_function_registry.py",
@@ -23,11 +23,11 @@
     },
     {
       "relative_path": "_inlinedbaml.py",
-      "sha256": "fae3f71041333336f19d03ed0026d37abfafa9439048dbc8330c6e917b51a27a"
+      "sha256": "f25a738f5e074dae5ab1731e153bfe8da07c7a66cdebce55c6f7335fba649826"
     },
     {
       "relative_path": "_typemap.py",
-      "sha256": "51466ad1bc977d4ca6b5e220155589084d1fa2edd948b1085384597589d49a82"
+      "sha256": "f015c73114f4e0c513facdf4e3af645de37d0e29373d2dee75e3e197d6463f83"
     },
     {
       "relative_path": "ai/__init__.py",

@@ -1,0 +1,1093 @@
+{
+  "$defs": {
+    "AcceptanceRequirement": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "evaluator_ref": {
+          "title": "Evaluator Ref",
+          "type": "string"
+        },
+        "requirement_id": {
+          "title": "Requirement Id",
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "const": "user",
+              "type": "string"
+            },
+            {
+              "const": "task_family",
+              "type": "string"
+            },
+            {
+              "const": "inferred",
+              "type": "string"
+            }
+          ],
+          "title": "Source"
+        }
+      },
+      "required": [
+        "description",
+        "evaluator_ref",
+        "requirement_id",
+        "source"
+      ],
+      "title": "AcceptanceRequirement",
+      "type": "object"
+    },
+    "ComparisonExperiment": {
+      "additionalProperties": false,
+      "properties": {
+        "assignment_policy": {
+          "title": "Assignment Policy",
+          "type": "string"
+        },
+        "assignment_probabilities": {
+          "additionalProperties": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "title": "Assignment Probabilities",
+          "type": "object"
+        },
+        "authorization_revision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Authorization Revision"
+        },
+        "candidate_plans": {
+          "items": {
+            "$ref": "#/$defs/ExecutionPlan"
+          },
+          "minItems": 2,
+          "title": "Candidate Plans",
+          "type": "array"
+        },
+        "comparison_experiment_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Comparison Experiment Id",
+          "type": "string"
+        },
+        "context_hash": {
+          "title": "Context Hash",
+          "type": "string"
+        },
+        "context_ref": {
+          "title": "Context Ref",
+          "type": "string"
+        },
+        "evaluator_ref": {
+          "title": "Evaluator Ref",
+          "type": "string"
+        },
+        "execution_path": {
+          "anyOf": [
+            {
+              "const": "internal",
+              "type": "string"
+            },
+            {
+              "const": "harness_assisted",
+              "type": "string"
+            }
+          ],
+          "title": "Execution Path"
+        },
+        "experiment_state": {
+          "anyOf": [
+            {
+              "const": "proposed",
+              "type": "string"
+            },
+            {
+              "const": "accepted",
+              "type": "string"
+            },
+            {
+              "const": "queued",
+              "type": "string"
+            },
+            {
+              "const": "running",
+              "type": "string"
+            },
+            {
+              "const": "completed",
+              "type": "string"
+            },
+            {
+              "const": "incomplete",
+              "type": "string"
+            },
+            {
+              "const": "canceled",
+              "type": "string"
+            },
+            {
+              "const": "blocked",
+              "type": "string"
+            }
+          ],
+          "title": "Experiment State"
+        },
+        "host_accepted": {
+          "title": "Host Accepted",
+          "type": "boolean"
+        },
+        "isolation_ref": {
+          "title": "Isolation Ref",
+          "type": "string"
+        },
+        "limits": {
+          "$ref": "#/$defs/ExperimentLimits"
+        },
+        "optimization_objectives": {
+          "items": {
+            "$ref": "#/$defs/OptimizationObjective"
+          },
+          "title": "Optimization Objectives",
+          "type": "array"
+        },
+        "rubric_revision": {
+          "title": "Rubric Revision",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "task_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Task Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "assignment_policy",
+        "assignment_probabilities",
+        "authorization_revision",
+        "candidate_plans",
+        "comparison_experiment_id",
+        "context_hash",
+        "context_ref",
+        "evaluator_ref",
+        "execution_path",
+        "experiment_state",
+        "host_accepted",
+        "isolation_ref",
+        "limits",
+        "optimization_objectives",
+        "rubric_revision",
+        "schema_version",
+        "task_id"
+      ],
+      "title": "ComparisonExperiment",
+      "type": "object"
+    },
+    "DefaultEffort": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "provider_default",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "DefaultEffort",
+      "type": "object"
+    },
+    "ExecutionPlan": {
+      "additionalProperties": false,
+      "properties": {
+        "access_route": {
+          "title": "Access Route",
+          "type": "string"
+        },
+        "execution_plan_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Execution Plan Id",
+          "type": "string"
+        },
+        "execution_target_id": {
+          "title": "Execution Target Id",
+          "type": "string"
+        },
+        "guidance_action": {
+          "anyOf": [
+            {
+              "const": "none",
+              "type": "string"
+            },
+            {
+              "const": "inject",
+              "type": "string"
+            }
+          ],
+          "title": "Guidance Action"
+        },
+        "harness_id": {
+          "title": "Harness Id",
+          "type": "string"
+        },
+        "model_id": {
+          "title": "Model Id",
+          "type": "string"
+        },
+        "native_effort": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExplicitEffort"
+            },
+            {
+              "$ref": "#/$defs/DefaultEffort"
+            },
+            {
+              "$ref": "#/$defs/UnsupportedEffort"
+            }
+          ],
+          "title": "Native Effort"
+        },
+        "optional_guidance": {
+          "items": {
+            "$ref": "#/$defs/GuidanceRevision"
+          },
+          "maxItems": 2,
+          "title": "Optional Guidance",
+          "type": "array"
+        },
+        "predecessor_plan_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Predecessor Plan Id"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        },
+        "required_capabilities": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Required Capabilities",
+          "type": "array"
+        },
+        "required_guidance": {
+          "items": {
+            "$ref": "#/$defs/GuidanceRevision"
+          },
+          "title": "Required Guidance",
+          "type": "array"
+        },
+        "resolved_model_revision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Resolved Model Revision"
+        }
+      },
+      "required": [
+        "access_route",
+        "execution_plan_id",
+        "execution_target_id",
+        "guidance_action",
+        "harness_id",
+        "model_id",
+        "native_effort",
+        "optional_guidance",
+        "predecessor_plan_id",
+        "provider",
+        "required_capabilities",
+        "required_guidance",
+        "resolved_model_revision"
+      ],
+      "title": "ExecutionPlan",
+      "type": "object"
+    },
+    "ExperimentCandidateResult": {
+      "additionalProperties": false,
+      "properties": {
+        "acceptance_checks": {
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "title": "Acceptance Checks",
+          "type": "object"
+        },
+        "evaluator_ref": {
+          "title": "Evaluator Ref",
+          "type": "string"
+        },
+        "execution_plan_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Execution Plan Id",
+          "type": "string"
+        },
+        "measurements": {
+          "items": {
+            "$ref": "#/$defs/Measurement"
+          },
+          "title": "Measurements",
+          "type": "array"
+        },
+        "rubric_revision": {
+          "title": "Rubric Revision",
+          "type": "string"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "const": "completed",
+              "type": "string"
+            },
+            {
+              "const": "failed",
+              "type": "string"
+            },
+            {
+              "const": "canceled",
+              "type": "string"
+            },
+            {
+              "const": "timeout",
+              "type": "string"
+            }
+          ],
+          "title": "Status"
+        }
+      },
+      "required": [
+        "acceptance_checks",
+        "evaluator_ref",
+        "execution_plan_id",
+        "measurements",
+        "rubric_revision",
+        "status"
+      ],
+      "title": "ExperimentCandidateResult",
+      "type": "object"
+    },
+    "ExperimentExecutionRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "admitted_at_ms": {
+          "minimum": 0,
+          "title": "Admitted At Ms",
+          "type": "integer"
+        },
+        "authorization_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Authorization Digest",
+          "type": "string"
+        },
+        "authorization_revision": {
+          "title": "Authorization Revision",
+          "type": "string"
+        },
+        "comparison_experiment_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Comparison Experiment Id",
+          "type": "string"
+        },
+        "deadline_ms": {
+          "minimum": 1,
+          "title": "Deadline Ms",
+          "type": "integer"
+        },
+        "dispatch_token": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Dispatch Token",
+          "type": "string"
+        },
+        "execution_status": {
+          "anyOf": [
+            {
+              "const": "accepted",
+              "type": "string"
+            },
+            {
+              "const": "running",
+              "type": "string"
+            },
+            {
+              "const": "completed",
+              "type": "string"
+            },
+            {
+              "const": "incomplete",
+              "type": "string"
+            },
+            {
+              "const": "cancel_pending",
+              "type": "string"
+            },
+            {
+              "const": "canceled",
+              "type": "string"
+            }
+          ],
+          "title": "Execution Status"
+        },
+        "experiment_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Experiment Digest",
+          "type": "string"
+        },
+        "harness_id": {
+          "title": "Harness Id",
+          "type": "string"
+        },
+        "observed_at_ms": {
+          "minimum": 0,
+          "title": "Observed At Ms",
+          "type": "integer"
+        },
+        "receipt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExperimentHostReceipt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reserved_microusd": {
+          "maximum": 1000000000000,
+          "minimum": 0,
+          "title": "Reserved Microusd",
+          "type": "integer"
+        },
+        "task_id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Task Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "admitted_at_ms",
+        "authorization_digest",
+        "authorization_revision",
+        "comparison_experiment_id",
+        "deadline_ms",
+        "dispatch_token",
+        "execution_status",
+        "experiment_digest",
+        "harness_id",
+        "observed_at_ms",
+        "receipt",
+        "reserved_microusd",
+        "task_id"
+      ],
+      "title": "ExperimentExecutionRecord",
+      "type": "object"
+    },
+    "ExperimentHostReceipt": {
+      "additionalProperties": false,
+      "properties": {
+        "candidates": {
+          "items": {
+            "$ref": "#/$defs/ExperimentCandidateResult"
+          },
+          "title": "Candidates",
+          "type": "array"
+        },
+        "cleanup_verified": {
+          "title": "Cleanup Verified",
+          "type": "boolean"
+        },
+        "dispatch_token": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Dispatch Token",
+          "type": "string"
+        },
+        "experiment_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Experiment Digest",
+          "type": "string"
+        },
+        "host_status": {
+          "anyOf": [
+            {
+              "const": "absent",
+              "type": "string"
+            },
+            {
+              "const": "running",
+              "type": "string"
+            },
+            {
+              "const": "completed",
+              "type": "string"
+            },
+            {
+              "const": "failed",
+              "type": "string"
+            },
+            {
+              "const": "canceled",
+              "type": "string"
+            }
+          ],
+          "title": "Host Status"
+        },
+        "preference_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Preference Reason"
+        },
+        "preferred_plan_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Preferred Plan Id"
+        },
+        "schema_version": {
+          "const": "1",
+          "title": "Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "candidates",
+        "cleanup_verified",
+        "dispatch_token",
+        "experiment_digest",
+        "host_status",
+        "preference_reason",
+        "preferred_plan_id",
+        "schema_version"
+      ],
+      "title": "ExperimentHostReceipt",
+      "type": "object"
+    },
+    "ExperimentLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "cpu_limit": {
+          "minimum": 1,
+          "title": "Cpu Limit",
+          "type": "integer"
+        },
+        "daily_spend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_candidates": {
+          "minimum": 2,
+          "title": "Max Candidates",
+          "type": "integer"
+        },
+        "max_concurrency": {
+          "minimum": 1,
+          "title": "Max Concurrency",
+          "type": "integer"
+        },
+        "max_duration_ms": {
+          "minimum": 1,
+          "title": "Max Duration Ms",
+          "type": "integer"
+        },
+        "memory_limit_bytes": {
+          "minimum": 1,
+          "title": "Memory Limit Bytes",
+          "type": "integer"
+        },
+        "per_experiment_spend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "cpu_limit",
+        "daily_spend",
+        "max_candidates",
+        "max_concurrency",
+        "max_duration_ms",
+        "memory_limit_bytes",
+        "per_experiment_spend"
+      ],
+      "title": "ExperimentLimits",
+      "type": "object"
+    },
+    "ExplicitEffort": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "explicit",
+          "title": "Kind",
+          "type": "string"
+        },
+        "native_value": {
+          "title": "Native Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "native_value"
+      ],
+      "title": "ExplicitEffort",
+      "type": "object"
+    },
+    "GuidanceRevision": {
+      "additionalProperties": false,
+      "properties": {
+        "admission": {
+          "anyOf": [
+            {
+              "const": "policy_admitted",
+              "type": "string"
+            },
+            {
+              "const": "explicitly_enabled",
+              "type": "string"
+            }
+          ],
+          "title": "Admission"
+        },
+        "authority": {
+          "title": "Authority",
+          "type": "string"
+        },
+        "content_hash": {
+          "title": "Content Hash",
+          "type": "string"
+        },
+        "resource_id": {
+          "title": "Resource Id",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "string"
+        },
+        "role": {
+          "title": "Role",
+          "type": "string"
+        },
+        "task_id": {
+          "title": "Task Id",
+          "type": "string"
+        },
+        "token_count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Token Count"
+        }
+      },
+      "required": [
+        "admission",
+        "authority",
+        "content_hash",
+        "resource_id",
+        "revision",
+        "role",
+        "task_id",
+        "token_count"
+      ],
+      "title": "GuidanceRevision",
+      "type": "object"
+    },
+    "KnownMeasurement": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "known",
+          "title": "Kind",
+          "type": "string"
+        },
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "unit",
+        "value"
+      ],
+      "title": "KnownMeasurement",
+      "type": "object"
+    },
+    "Measurement": {
+      "additionalProperties": false,
+      "properties": {
+        "counting_semantics": {
+          "anyOf": [
+            {
+              "const": "disjoint",
+              "type": "string"
+            },
+            {
+              "const": "subset",
+              "type": "string"
+            },
+            {
+              "const": "not_applicable",
+              "type": "string"
+            }
+          ],
+          "title": "Counting Semantics"
+        },
+        "measurement_value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KnownMeasurement"
+            },
+            {
+              "$ref": "#/$defs/UnknownMeasurement"
+            }
+          ],
+          "title": "Measurement Value"
+        },
+        "method": {
+          "title": "Method",
+          "type": "string"
+        },
+        "metric_id": {
+          "title": "Metric Id",
+          "type": "string"
+        },
+        "metric_version": {
+          "title": "Metric Version",
+          "type": "string"
+        },
+        "parent_metric_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Parent Metric Id"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "const": "call",
+              "type": "string"
+            },
+            {
+              "const": "run",
+              "type": "string"
+            },
+            {
+              "const": "task",
+              "type": "string"
+            },
+            {
+              "const": "experiment",
+              "type": "string"
+            }
+          ],
+          "title": "Scope"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "const": "direct",
+              "type": "string"
+            },
+            {
+              "const": "provider",
+              "type": "string"
+            },
+            {
+              "const": "host",
+              "type": "string"
+            },
+            {
+              "const": "evaluator",
+              "type": "string"
+            },
+            {
+              "const": "estimate",
+              "type": "string"
+            }
+          ],
+          "title": "Source"
+        }
+      },
+      "required": [
+        "counting_semantics",
+        "measurement_value",
+        "method",
+        "metric_id",
+        "metric_version",
+        "parent_metric_id",
+        "scope",
+        "source"
+      ],
+      "title": "Measurement",
+      "type": "object"
+    },
+    "MissingReason": {
+      "enum": [
+        "unsupported",
+        "not_reported",
+        "not_applicable",
+        "redacted",
+        "expired",
+        "incomplete"
+      ],
+      "title": "MissingReason",
+      "type": "string"
+    },
+    "Money": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+          "title": "Amount",
+          "type": "string"
+        },
+        "currency": {
+          "pattern": "^[A-Z]{3}$",
+          "title": "Currency",
+          "type": "string"
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "title": "Money",
+      "type": "object"
+    },
+    "OptimizationObjective": {
+      "additionalProperties": false,
+      "properties": {
+        "acceptance_requirements": {
+          "items": {
+            "$ref": "#/$defs/AcceptanceRequirement"
+          },
+          "title": "Acceptance Requirements",
+          "type": "array"
+        },
+        "direction": {
+          "anyOf": [
+            {
+              "const": "minimize",
+              "type": "string"
+            },
+            {
+              "const": "maximize",
+              "type": "string"
+            }
+          ],
+          "title": "Direction"
+        },
+        "metric_id": {
+          "title": "Metric Id",
+          "type": "string"
+        },
+        "objective_id": {
+          "title": "Objective Id",
+          "type": "string"
+        },
+        "routing_cost_basis": {
+          "anyOf": [
+            {
+              "const": "raw",
+              "type": "string"
+            },
+            {
+              "const": "adjusted",
+              "type": "string"
+            }
+          ],
+          "title": "Routing Cost Basis"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "acceptance_requirements",
+        "direction",
+        "metric_id",
+        "objective_id",
+        "routing_cost_basis",
+        "version"
+      ],
+      "title": "OptimizationObjective",
+      "type": "object"
+    },
+    "UnknownMeasurement": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "unknown",
+          "title": "Kind",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/MissingReason"
+        }
+      },
+      "required": [
+        "kind",
+        "reason"
+      ],
+      "title": "UnknownMeasurement",
+      "type": "object"
+    },
+    "UnsupportedEffort": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "unsupported",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "UnsupportedEffort",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "answer_within_ms": {
+      "maximum": 5000,
+      "minimum": 1,
+      "title": "Answer Within Ms",
+      "type": "integer"
+    },
+    "command_version": {
+      "title": "Command Version",
+      "type": "integer"
+    },
+    "experiment": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ComparisonExperiment"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "record": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ExperimentExecutionRecord"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "run_deadline_ms": {
+      "title": "Run Deadline Ms",
+      "type": "integer"
+    },
+    "schema_version": {
+      "const": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "step": {
+      "anyOf": [
+        {
+          "const": "prepare",
+          "type": "string"
+        },
+        {
+          "const": "start",
+          "type": "string"
+        },
+        {
+          "const": "poll",
+          "type": "string"
+        },
+        {
+          "const": "cancel",
+          "type": "string"
+        }
+      ],
+      "title": "Step"
+    }
+  },
+  "required": [
+    "answer_within_ms",
+    "command_version",
+    "experiment",
+    "record",
+    "run_deadline_ms",
+    "schema_version",
+    "step"
+  ],
+  "title": "ExperimentRunnerCall",
+  "type": "object"
+}

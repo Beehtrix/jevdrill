@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "reason": {
+      "pattern": "^runner_[a-z_]{1,57}$",
+      "title": "Reason",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "status": {
+      "const": "refused",
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "reason",
+    "schema_version",
+    "status"
+  ],
+  "title": "ExperimentRunnerRefusal",
+  "type": "object"
+}

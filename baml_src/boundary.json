@@ -78,7 +78,12 @@
     "ExperimentResult",
     "QualityCalibration",
     "PolicyEvaluation",
-    "PolicyAssessment"
+    "PolicyAssessment",
+    "ExperimentRunRequest",
+    "ExperimentRunResult",
+    "ExperimentRunnerCall",
+    "ExperimentRunnerRefusal",
+    "ExperimentLocalFile"
   ],
   "omittable": {
     "RouteInputs": [
@@ -591,6 +596,13 @@
     "PolicyCase.candidate_quality": {
       "minimum": 0,
       "maximum": 1
+    },
+    "ExperimentRunnerCall.answer_within_ms": {
+      "minimum": 1,
+      "maximum": 5000
+    },
+    "ExperimentRunnerRefusal.reason": {
+      "pattern": "^runner_[a-z_]{1,57}$"
     }
   },
   "identities": [
@@ -647,7 +659,8 @@
     "ExperimentHostReceipt.preferred_plan_id",
     "ExperimentExecutionRecord.comparison_experiment_id",
     "ExperimentExecutionRecord.task_id",
-    "ExperimentExecutionRecord.dispatch_token"
+    "ExperimentExecutionRecord.dispatch_token",
+    "ExperimentRunRequest.comparison_experiment_id"
   ],
   "timestamps": [
     "RequestEnvelope.created_at",
