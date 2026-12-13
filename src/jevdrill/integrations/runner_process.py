@@ -23,10 +23,13 @@ _POSIX_ENV = ("TMPDIR",)
 _REAP_SECONDS = 0.5
 
 # The Darwin killer is this file, run as a program, so this file loads nothing outside the
-# standard library until a function needs it. The killer repeats the kill for less than
-# _REAP_SECONDS, which leaves time to start it and to collect the leader.
+# standard library until a function needs it. It is started before the program, and the cleanup
+# only writes to it. The killer repeats the kill for less than _REAP_SECONDS, which leaves time
+# to collect the leader and to let the killer look for the group once more.
 _KILLER = (sys.executable, "-I", "-S", os.path.abspath(__file__))
 _KILL_SECONDS = 0.3
+_KILLER_BYTE = b"."
+_GROUP_LINE = re.compile(rb"[1-9][0-9]{0,9}\n")
 # Exit statuses of the killer. Python's own statuses for a failed program are none of these.
 _GROUP_GONE = 16
 _GROUP_REFUSED = 17
@@ -34,6 +37,8 @@ _TIME_USED = 18
 _CALLER_GONE = 19
 _NEVER_DELIVERED = 4  # Added to one of the first three when every kill was refused.
 _ENDINGS = (_GROUP_GONE, _GROUP_REFUSED, _TIME_USED)
+_GONE_AT_LOOK = 24
+_NO_GROUP_LINE = 25
 _NOT_COLLECTED = 2**31
 
 _ANSWER_BYTES = 1_000_000
@@ -48,6 +53,9 @@ if TYPE_CHECKING:
         assigned: bool
 
         def end(self) -> None: ...
+
+    # The program, its Windows job and its Darwin killer.
+    _Started = tuple[subprocess.Popen[bytes], _Job | None, subprocess.Popen[bytes] | None]
 
 
 def run_program(
@@ -73,8 +81,8 @@ def run_program(
                 raise ValueError("output limit must be a nonnegative integer")
             if not isinstance(input_bytes, bytes):
                 raise TypeError("input must be bytes")
-            process, job = _start_program(program, arguments, cwd, deadline)
-            return _exchange(process, job, input_bytes, deadline, output_limit)
+            process, job, killer = _start_program(program, arguments, cwd, deadline)
+            return _exchange(process, job, killer, input_bytes, deadline, output_limit)
         except OSError, KeyboardInterrupt:
             raise
         except BaseException as error:
@@ -122,11 +130,11 @@ def _start_program(
     arguments: Sequence[str],
     cwd: str | os.PathLike[str],
     deadline: float,
-) -> tuple[subprocess.Popen[bytes], _Job | None]:
+) -> _Started:
     _time_left(deadline)
     handover = Condition()
     state = "waiting"
-    outcome: tuple[subprocess.Popen[bytes], _Job | None] | BaseException | None = None
+    outcome: _Started | BaseException | None = None
 
     def check_start_time() -> None:
         with handover:
@@ -138,6 +146,7 @@ def _start_program(
         nonlocal state, outcome
         process = None
         job = None
+        killer = None
         try:
             executable = os.fspath(program)
             if not os.path.isabs(executable):
@@ -146,6 +155,10 @@ def _start_program(
             with _checked_program(executable):
                 if sys.platform == "win32":
                     job = _WindowsJob()
+                elif sys.platform == "darwin":
+                    check_start_time()
+                    killer = _start_killer()
+                    _await_killer(killer, deadline)
                 check_start_time()
                 process = subprocess.Popen(
                     command,
@@ -169,13 +182,13 @@ def _start_program(
                 if state == "given up":
                     raise TimeoutError("external program deadline expired")
                 _time_left(deadline)
-                outcome = (process, job)
+                outcome = (process, job, killer)
                 state = "handed over"
                 handover.notify()
         except BaseException as error:  # noqa: BLE001 - Report failures from the start thread.
             failure = error
             try:
-                _finish(process, job, close_pipes=True)
+                _finish(process, job, killer, close_pipes=True)
             except Exception as cleanup_error:  # noqa: BLE001 - Report cleanup failures as well.
                 failure = cleanup_error
             with handover:
@@ -203,6 +216,7 @@ def _start_program(
 def _exchange(
     process: subprocess.Popen[bytes],
     job: _Job | None,
+    killer: subprocess.Popen[bytes] | None,
     input_bytes: bytes,
     deadline: float,
     limit: int,
@@ -259,7 +273,7 @@ def _exchange(
         return status, data
     finally:
         try:
-            _finish(process, job)
+            _finish(process, job, killer)
         finally:
             if (writer is None or writer.ident is None) and process.stdin is not None:
                 process.stdin.close()
@@ -334,63 +348,108 @@ def _kill_group(group: int, caller: int, seconds: float) -> int:
     return ending + never_delivered
 
 
-def _run_killer(group: int, deadline: float) -> int:
-    """Run the killer of a Darwin process group and return its status before the deadline."""
-    statuses: list[int] = []
-
-    def run() -> None:
-        with suppress(Exception):
-            killer = subprocess.Popen(
-                [*_KILLER, str(group), str(os.getpid()), str(_KILL_SECONDS)],
-                cwd="/",
-                env=_environment(),
-                shell=False,
-                close_fds=True,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
-            statuses.append(killer.wait())
-
-    try:
-        thread = Thread(target=run, daemon=True)
-        thread.start()
-        thread.join(max(0.0, deadline - monotonic()))
-    except Exception as error:
-        raise OSError("external program group could not be ended") from error
-    if not statuses or statuses[0] & ~_NEVER_DELIVERED not in _ENDINGS:
-        raise OSError("external program group was not ended in time")
-    return statuses[0]
-
-
-def _finish(
-    process: subprocess.Popen[bytes] | None, job: _Job | None, *, close_pipes: bool = False
-) -> None:
-    never_delivered = False
-    collect = True
-    reap_deadline = None
-    try:
-        if job is not None:
+def _serve_killer(source: IO[bytes], output: IO[bytes], caller: int, seconds: float) -> int:
+    """Be the Darwin killer: say ready, end the group that the caller names, return a status."""
+    output.write(_KILLER_BYTE)
+    line = source.readline(16)
+    if not _GROUP_LINE.fullmatch(line):
+        return _NO_GROUP_LINE
+    group = int(line)
+    status = _kill_group(group, caller, seconds)
+    if status & _NEVER_DELIVERED:
+        # Darwin can return EPERM when only zombies remain in the group. The caller collects the
+        # leader and writes the line again. Then one look with signal 0 tells whether the group
+        # is gone; it sends nothing, as the group ID may have been reused. The look can wait as
+        # long as a kill can, so it is made here and not in the caller.
+        output.write(_KILLER_BYTE)
+        if sys.platform == "darwin" and source.readline(16) == line:
             try:
-                job.end()
-            finally:
-                if process is not None and not job.assigned:
-                    process.kill()
-        elif sys.platform == "darwin" and process is not None:
+                os.killpg(group, 0)
+            except ProcessLookupError:
+                return _GONE_AT_LOOK
+            except PermissionError:
+                pass
+    return status
+
+
+def _start_killer() -> subprocess.Popen[bytes]:
+    return subprocess.Popen(
+        [*_KILLER, str(os.getpid()), str(_KILL_SECONDS)],
+        cwd="/",
+        env=_environment(),
+        shell=False,
+        close_fds=True,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        bufsize=0,
+        start_new_session=True,
+    )
+
+
+def _await_killer(killer: subprocess.Popen[bytes], deadline: float) -> None:
+    """Let no read or write of the killer's pipes block, and wait until it says it is ready."""
+    assert killer.stdin is not None and killer.stdout is not None
+    os.set_blocking(killer.stdin.fileno(), False)
+    os.set_blocking(killer.stdout.fileno(), False)
+    if not _killer_byte(killer, deadline):
+        raise OSError("external program's killer did not start")
+
+
+def _killer_byte(killer: subprocess.Popen[bytes], deadline: float) -> bytes:
+    """Return the killer's next byte, or nothing when its output has ended."""
+    assert killer.stdout is not None
+    while True:
+        data: bytes | None = killer.stdout.read(1)
+        if data is not None:
+            return data
+        sleep(min(0.001, _time_left(deadline)))
+
+
+def _write_group(killer: subprocess.Popen[bytes], group: int) -> None:
+    assert killer.stdin is not None
+    line = b"%d\n" % group
+    if killer.stdin.write(line) != len(line):
+        raise OSError("external program's killer did not take the group")
+
+
+def _killer_status(killer: subprocess.Popen[bytes], deadline: float) -> int:
+    assert killer.stdin is not None
+    killer.stdin.close()
+    return killer.wait(timeout=max(0.0, deadline - monotonic()))
+
+
+def _end_group(killer: subprocess.Popen[bytes], group: int, deadline: float) -> bool:
+    """Let the killer end the group, and tell whether every kill was refused."""
+    try:
+        _write_group(killer, group)
+        if _killer_byte(killer, deadline):
+            return True
+        status = _killer_status(killer, deadline)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise OSError("external program group was not ended in time") from error
+    if status not in _ENDINGS:
+        raise OSError("external program group was not ended in time")
+    return False
+
+
+def _finish_with_killer(
+    process: subprocess.Popen[bytes] | None, killer: subprocess.Popen[bytes], close_pipes: bool
+) -> None:
+    """Clean up on Darwin without a new process or thread, and within _REAP_SECONDS."""
+    deadline = monotonic() + _REAP_SECONDS
+    collect = False
+    try:
+        if process is None:
+            return
+        try:
             # On Darwin the kill itself can wait without limit while a member starts a program
             # from storage that does not answer, and a process cannot end while one of its
-            # threads waits so. Only a separate process sends it.
-            reap_deadline = monotonic() + _REAP_SECONDS
-            collect = False
-            status = _run_killer(process.pid, reap_deadline)
+            # threads waits so. A look with signal 0 waits in the same way. So only the killer
+            # calls killpg, and it runs already, as a new process may be refused by now.
+            every_kill_refused = _end_group(killer, process.pid, deadline)
             collect = True
-            never_delivered = bool(status & _NEVER_DELIVERED)
-        elif sys.platform != "win32" and process is not None:
-            with suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
-    finally:
-        if process is not None:
+        finally:
             if not collect:
                 # A late killer may still send its kill, so the group's number must stay taken.
                 # Popen neither waits for nor polls a process that has a status, also when it
@@ -405,24 +464,74 @@ def _finish(
                         process.stdout.close()
             finally:
                 if collect:
-                    reap_timeout = _REAP_SECONDS
-                    if reap_deadline is not None:
-                        reap_timeout = max(0.0, reap_deadline - monotonic())
                     with suppress(subprocess.TimeoutExpired):
-                        process.wait(timeout=reap_timeout)
+                        process.wait(timeout=max(0.0, deadline - monotonic()))
+        if not every_kill_refused:
+            return
+        refusal = PermissionError(errno.EPERM, "external program group refused the kill")
+        if process.returncode is None:
+            raise refusal
+        # The kills are over and the leader is collected, so the killer may look for the group.
+        try:
+            _write_group(killer, process.pid)
+            status = _killer_status(killer, deadline)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise OSError("external program group was not looked for in time") from error
+        if status == _GONE_AT_LOOK:
+            return
+        if status & _NEVER_DELIVERED and status & ~_NEVER_DELIVERED in _ENDINGS:
+            raise refusal
+        raise OSError("external program group was not looked for in time")
+    finally:
+        _release_killer(killer, deadline)
 
-    if sys.platform == "darwin" and never_delivered:
-        assert process is not None
-        # Darwin can return EPERM when only zombies remain in the group.
-        # After reaping, use signal 0 in case the group ID has been reused.
-        if process.returncode is not None:
+
+def _release_killer(killer: subprocess.Popen[bytes], deadline: float) -> None:
+    """Close the killer's pipes, and collect it if it ends before the deadline."""
+    assert killer.stdin is not None and killer.stdout is not None
+    try:
+        killer.stdin.close()
+        with suppress(subprocess.TimeoutExpired):
+            killer.wait(timeout=max(0.0, deadline - monotonic()))
+    finally:
+        killer.stdout.close()
+
+
+def _finish(
+    process: subprocess.Popen[bytes] | None,
+    job: _Job | None,
+    killer: subprocess.Popen[bytes] | None = None,
+    *,
+    close_pipes: bool = False,
+) -> None:
+    if sys.platform == "darwin":
+        # No program is started before its killer is ready.
+        assert process is None or killer is not None
+        if killer is not None:
+            _finish_with_killer(process, killer, close_pipes)
+        return
+
+    try:
+        if job is not None:
             try:
-                os.killpg(process.pid, 0)
-            except ProcessLookupError:
-                return
-            except PermissionError:
-                pass
-        raise PermissionError(errno.EPERM, "external program group refused the kill")
+                job.end()
+            finally:
+                if process is not None and not job.assigned:
+                    process.kill()
+        elif sys.platform != "win32" and process is not None:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+    finally:
+        if process is not None:
+            try:
+                if close_pipes and process.stdin is not None and process.stdout is not None:
+                    try:
+                        process.stdin.close()
+                    finally:
+                        process.stdout.close()
+            finally:
+                with suppress(subprocess.TimeoutExpired):
+                    process.wait(timeout=_REAP_SECONDS)
 
 
 if sys.platform != "win32":
@@ -768,4 +877,8 @@ class ProcessRunner:
 
 
 if __name__ == "__main__":
-    sys.exit(_kill_group(int(sys.argv[1]), int(sys.argv[2]), float(sys.argv[3])))
+    with (
+        open(0, "rb", buffering=0, closefd=False) as _source,
+        open(1, "wb", buffering=0, closefd=False) as _output,
+    ):
+        sys.exit(_serve_killer(_source, _output, int(sys.argv[1]), float(sys.argv[2])))

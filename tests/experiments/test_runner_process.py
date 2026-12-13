@@ -1,6 +1,7 @@
 import ast
 import errno
 import gc
+import io
 import json
 import os
 import select
@@ -64,8 +65,8 @@ def _arguments(config):
     return ["-I", "-S", "-B", str(_STAND_IN), str(config)]
 
 
-def _measure(capsys, label, started, budget, margin=_MARGIN):
-    elapsed = monotonic() - started
+def _measure(capsys, label, started, budget, margin=_MARGIN, *, ended=None):
+    elapsed = (monotonic() if ended is None else ended) - started
     with capsys.disabled():
         print(f"\n{label}: {elapsed:.3f}s (deadline {budget}s, reap 0.5s, margin {margin}s)")
     assert elapsed <= budget + 0.5 + margin
@@ -122,58 +123,106 @@ def test_grandchild_ends_at_cutoff(tmp_path, capsys, python_program):
 _CALLER = 7
 
 
+class _StandInKiller:
+    """A ready killer for cases without one: `answer` gives its output and status for a line."""
+
+    def __init__(self, answer):
+        self.lines = []
+        self.output = []
+        self.status = None
+        self.stdin = Mock()
+        self.stdin.write.side_effect = self._write
+        self.stdout = Mock()
+        self.stdout.read.side_effect = lambda _: self.output.pop(0)
+        self.wait = Mock(side_effect=self._wait)
+        self._answer = answer
+
+    def _write(self, line):
+        assert not self.stdin.close.called
+        self.lines.append(bytes(line))
+        output, self.status = self._answer(len(self.lines))
+        self.output.extend(output)
+        return len(line)
+
+    def _wait(self, *, timeout):
+        assert self.stdin.close.called
+        assert 0 <= timeout <= 0.5
+        if self.status is None:
+            raise subprocess.TimeoutExpired("killer", timeout)
+        return self.status
+
+
 def _stand_in_darwin(monkeypatch, killpg, *, getppid=lambda: _CALLER):
-    """Let _finish run the loop of kills itself, with stand-ins, in place of the killer."""
+    """Let the module's Darwin code run on any system, with stand-ins for what it calls."""
     pause = Mock()
     monkeypatch.setattr(runner_process, "sys", SimpleNamespace(platform="darwin"))
     monkeypatch.setattr(runner_process, "signal", SimpleNamespace(SIGKILL=9))
     monkeypatch.setattr(runner_process, "os", SimpleNamespace(killpg=killpg, getppid=getppid))
     monkeypatch.setattr(runner_process, "sleep", pause)
-    monkeypatch.setattr(
-        runner_process,
-        "_run_killer",
-        lambda group, _: runner_process._kill_group(group, _CALLER, runner_process._KILL_SECONDS),
-    )
     return pause
+
+
+def _no_start(monkeypatch):
+    """Fail the case when the code under test starts a process or a thread."""
+    start = Mock(side_effect=AssertionError("unexpected start"))
+    monkeypatch.setattr(subprocess, "Popen", start)
+    monkeypatch.setattr(runner_process, "Thread", start)
+    return start
 
 
 @pytest.mark.parametrize("group_exists", [False, True], ids=["gone", "present"])
 def test_darwin_group_permission_error_after_reaping(monkeypatch, group_exists):
-    process = SimpleNamespace(pid=42, returncode=None)
-    probe_error = (
-        PermissionError(errno.EPERM, "process group remains")
-        if group_exists
-        else ProcessLookupError(errno.ESRCH, "no such process group")
-    )
-    calls = Mock()
-    calls.killpg.side_effect = [
-        PermissionError(errno.EPERM, "operation not permitted"),
-        PermissionError(errno.EPERM, "operation not permitted"),
-        probe_error,
-    ]
+    process = SimpleNamespace(pid=42, returncode=None, wait=Mock())
+    refused = runner_process._GROUP_REFUSED + runner_process._NEVER_DELIVERED
+    killpg = Mock()
 
     def reap(*, timeout):
+        assert 0 < timeout <= 0.5
+        assert killer.lines == [b"42\n"]
         process.returncode = 0
         return 0
 
-    calls.wait.side_effect = reap
-    process.wait = calls.wait
-    pause = _stand_in_darwin(monkeypatch, calls.killpg)
+    def answer(line):
+        if line == 1:
+            return [None, b"."], None
+        assert process.returncode == 0
+        return [], refused if group_exists else runner_process._GONE_AT_LOOK
+
+    process.wait.side_effect = reap
+    killer = _StandInKiller(answer)
+    _stand_in_darwin(monkeypatch, killpg)
+    start = _no_start(monkeypatch)
     if group_exists:
         with pytest.raises(PermissionError) as raised:
-            runner_process._finish(process, None)
+            runner_process._finish(process, None, killer)
         assert raised.value.errno == errno.EPERM
     else:
-        runner_process._finish(process, None)
-    timeout = calls.wait.call_args.kwargs["timeout"]
-    assert 0 < timeout <= 0.5
-    assert calls.mock_calls == [
-        call.killpg(42, 9),
-        call.killpg(42, 9),
-        call.wait(timeout=timeout),
-        call.killpg(42, 0),
-    ]
-    pause.assert_called_once_with(0.001)
+        runner_process._finish(process, None, killer)
+    process.wait.assert_called_once()
+    assert killer.lines == [b"42\n", b"42\n"]
+    killer.stdout.close.assert_called_once_with()
+    killpg.assert_not_called()
+    start.assert_not_called()
+
+
+def test_darwin_leader_not_collected_gets_no_look(monkeypatch):
+    wait = Mock(side_effect=subprocess.TimeoutExpired("leader", 0))
+    process = SimpleNamespace(pid=42, returncode=None, wait=wait)
+    killer = _StandInKiller(lambda _: ([b"."], runner_process._GROUP_REFUSED + 4))
+    killpg = Mock()
+    _stand_in_darwin(monkeypatch, killpg)
+    start = _no_start(monkeypatch)
+
+    with pytest.raises(PermissionError) as raised:
+        runner_process._finish(process, None, killer)
+
+    assert raised.value.errno == errno.EPERM
+    wait.assert_called_once()
+    assert killer.lines == [b"42\n"]
+    killer.stdin.close.assert_called()
+    killer.stdout.close.assert_called_once_with()
+    killpg.assert_not_called()
+    start.assert_not_called()
 
 
 @pytest.mark.parametrize("outcome", ["refused", "refused-once", "gone", "limit"])
@@ -204,11 +253,17 @@ def test_darwin_group_kill_repeats_before_reaping(monkeypatch, capsys, outcome):
     calls.wait.side_effect = reap
     process.wait = calls.wait
     pause = _stand_in_darwin(monkeypatch, calls.killpg)
+
+    def answer(_):
+        return [b""], runner_process._kill_group(42, _CALLER, runner_process._KILL_SECONDS)
+
+    killer = _StandInKiller(answer)
     step = 0.1 if outcome == "limit" else 0.02
     monkeypatch.setattr(runner_process, "monotonic", count(step=step).__next__)
 
-    runner_process._finish(process, None)
+    runner_process._finish(process, None, killer)
 
+    assert killer.lines == [b"42\n"]
     kills = calls.killpg.call_count
     calls.wait.assert_called_once()
     timeout = calls.wait.call_args.kwargs["timeout"]
@@ -264,52 +319,58 @@ def test_darwin_kill_stops_when_the_caller_is_gone(monkeypatch, kills):
     assert killpg.mock_calls == [call(42, 9)] * kills
 
 
-@pytest.mark.parametrize("failure", ["status", "start", "thread"])
+@pytest.mark.parametrize("failure", ["status", "write", "late"])
 def test_darwin_unknown_ending_leaves_the_leader(monkeypatch, failure):
     process = SimpleNamespace(pid=42, returncode=None, stdin=Mock(), stdout=Mock(), wait=Mock())
-    popen = Mock(side_effect=OSError("no start") if failure == "start" else None)
-    popen.return_value.wait.return_value = 1
+    killer = _StandInKiller(lambda _: ([b""], 1))
+    if failure == "write":
+        killer.status = 1
+        killer.stdin.write.side_effect = BrokenPipeError(errno.EPIPE, "no reader")
+    elif failure == "late":
+        killer.stdout.read.side_effect = lambda _: None
+        killer.wait.side_effect = subprocess.TimeoutExpired("killer", 0)
     killpg = Mock()
     monkeypatch.setattr(runner_process, "sys", SimpleNamespace(platform="darwin"))
     monkeypatch.setattr(os, "killpg", killpg, raising=False)
-    monkeypatch.setattr(subprocess, "Popen", popen)
-    if failure == "thread":
-        monkeypatch.setattr(runner_process, "Thread", Mock(side_effect=RuntimeError("no thread")))
+    start = _no_start(monkeypatch)
 
-    with pytest.raises(OSError, match="external program group"):
-        runner_process._finish(process, None)
+    with pytest.raises(OSError, match="external program group was not ended in time"):
+        runner_process._finish(process, None, killer)
 
-    assert popen.call_count == (failure != "thread")
+    start.assert_not_called()
     killpg.assert_not_called()
     process.wait.assert_not_called()
     assert process.returncode is not None
     process.stdin.close.assert_called_once_with()
     process.stdout.close.assert_called_once_with()
+    killer.stdin.write.assert_called_once_with(b"42\n")
+    killer.stdin.close.assert_called()
+    killer.stdout.close.assert_called_once_with()
 
 
 def test_darwin_killer_command(monkeypatch):
     monkeypatch.setenv("UNRELATED_CALL_VARIABLE", "absent")
     popen = Mock()
-    popen.return_value.wait.return_value = runner_process._GROUP_REFUSED
     monkeypatch.setattr(subprocess, "Popen", popen)
 
-    status = runner_process._run_killer(42, monotonic() + 5)
+    assert runner_process._start_killer() is popen.return_value
 
-    assert status == runner_process._GROUP_REFUSED
     popen.assert_called_once()
     (command,), options = popen.call_args
     assert command[:4] == [sys.executable, "-I", "-S", runner_process.__file__]
-    assert command[4:6] == ["42", str(os.getpid())]
-    assert 0 < float(command[6]) < 0.5
+    assert command[4] == str(os.getpid())
+    assert 0 < float(command[5]) < 0.5
+    assert len(command) == 6
     names = runner_process._WINDOWS_ENV if sys.platform == "win32" else runner_process._POSIX_ENV
     assert options == {
         "cwd": "/",
         "env": {name: os.environ[name] for name in names if name in os.environ},
         "shell": False,
         "close_fds": True,
-        "stdin": subprocess.DEVNULL,
-        "stdout": subprocess.DEVNULL,
+        "stdin": subprocess.PIPE,
+        "stdout": subprocess.PIPE,
         "stderr": subprocess.DEVNULL,
+        "bufsize": 0,
         "start_new_session": True,
     }
 
@@ -317,17 +378,135 @@ def test_darwin_killer_command(monkeypatch):
 def test_killer_file_loads_the_standard_library_only():
     # No process has the parent 0, so the file sends no kill on Darwin either.
     result = subprocess.run(
-        [sys.executable, "-I", "-S", runner_process.__file__, "2147483647", "0", "0"],
-        stdin=subprocess.DEVNULL,
+        [sys.executable, "-I", "-S", runner_process.__file__, "0", "0"],
+        input=b"2147483647\n",
         capture_output=True,
         timeout=20,
         check=False,
     )
+    assert result.stdout == b"."
     if sys.platform == "darwin":
         assert result.returncode == runner_process._CALLER_GONE
     else:
         assert result.returncode == 1
         assert b"only Darwin repeats the kill" in result.stderr
+
+
+def _stand_in_start(monkeypatch, popen):
+    """Let a start take the Darwin way on any system, with `popen` in place of every start."""
+    monkeypatch.setattr(runner_process, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(
+        runner_process,
+        "signal",
+        SimpleNamespace(
+            SIGCHLD=20,
+            SIGINT=2,
+            SIG_IGN=object(),
+            default_int_handler=object(),
+            getsignal=lambda _: None,
+        ),
+    )
+    monkeypatch.setattr(os, "set_blocking", Mock())
+    monkeypatch.setattr(subprocess, "Popen", popen)
+
+
+def test_darwin_killer_is_started_before_the_program(tmp_path, monkeypatch, python_program):
+    steps = []
+    killer = _StandInKiller(lambda _: ([], None))
+    killer.output = [None, None, b"."]
+    process = SimpleNamespace(pid=42)
+
+    def read(_):
+        steps.append(killer.output[0])
+        return killer.output.pop(0)
+
+    def start(command, **_):
+        if command[:4] == [*runner_process._KILLER]:
+            steps.append("killer")
+            return killer
+        steps.append("program")
+        assert command == [str(python_program), "argument"]
+        return process
+
+    killer.stdout.read.side_effect = read
+    _stand_in_start(monkeypatch, start)
+
+    started = runner_process._start_program(
+        str(python_program), ["argument"], tmp_path, monotonic() + 5
+    )
+
+    assert started == (process, None, killer)
+    assert steps == ["killer", None, None, b".", "program"]
+    assert os.set_blocking.mock_calls == [
+        call(killer.stdin.fileno(), False),
+        call(killer.stdout.fileno(), False),
+    ]
+    assert killer.lines == []
+
+
+def test_darwin_killer_that_cannot_start_starts_no_program(tmp_path, monkeypatch, python_program):
+    popen = Mock(side_effect=BlockingIOError(errno.EAGAIN, "no more processes"))
+    _stand_in_start(monkeypatch, popen)
+
+    with pytest.raises(OSError) as raised:
+        run_program(python_program, [], tmp_path, b"", monotonic() + 5, 64)
+
+    assert raised.value.errno == errno.EAGAIN
+    popen.assert_called_once()
+    assert popen.call_args.args[0][:4] == [*runner_process._KILLER]
+
+
+@pytest.mark.parametrize("failure", ["killer", "program"])
+def test_darwin_killer_without_a_program_gets_no_line(
+    tmp_path, monkeypatch, python_program, failure
+):
+    """The killer's output ends before it is ready, or the program cannot be started."""
+    killer = _StandInKiller(lambda _: ([], None))
+    killer.output = [b"" if failure == "killer" else b"."]
+    killer.status = 1 if failure == "killer" else runner_process._NO_GROUP_LINE
+    popen = Mock(side_effect=[killer, FileNotFoundError(errno.ENOENT, "no program")])
+    _stand_in_start(monkeypatch, popen)
+
+    with pytest.raises(OSError, match="did not start" if failure == "killer" else "no program"):
+        run_program(python_program, [], tmp_path, b"", monotonic() + 5, 64)
+
+    assert popen.call_count == (1 if failure == "killer" else 2)
+    assert killer.lines == []
+    killer.stdin.close.assert_called_once_with()
+    killer.wait.assert_called_once()
+    killer.stdout.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize("line", [b"", b"42", b"0\n", b"-1\n", b"x\n"])
+def test_darwin_killer_without_a_line_sends_no_kill(monkeypatch, line):
+    killpg = Mock()
+    _stand_in_darwin(monkeypatch, killpg)
+    output = io.BytesIO()
+
+    status = runner_process._serve_killer(io.BytesIO(line), output, _CALLER, 0.3)
+
+    assert status == runner_process._NO_GROUP_LINE
+    assert status not in runner_process._ENDINGS
+    assert output.getvalue() == b"."
+    killpg.assert_not_called()
+
+
+@pytest.mark.parametrize("case", ["ended", "gone", "refused", "other"])
+def test_darwin_killer_looks_only_after_the_second_line(monkeypatch, case):
+    refusal = PermissionError(errno.EPERM, "operation not permitted")
+    gone = ProcessLookupError(errno.ESRCH, "no such process group")
+    killpg = Mock(side_effect=[refusal, refusal, gone if case == "gone" else refusal])
+    _stand_in_darwin(monkeypatch, killpg)
+    second = {"ended": b"", "other": b"43\n"}.get(case, b"42\n")
+    output = io.BytesIO()
+
+    status = runner_process._serve_killer(io.BytesIO(b"42\n" + second), output, _CALLER, 0.3)
+
+    kills = runner_process._GROUP_REFUSED + runner_process._NEVER_DELIVERED
+    assert status == (runner_process._GONE_AT_LOOK if case == "gone" else kills)
+    look = [call(42, 0)] if case in ("gone", "refused") else []
+    assert killpg.mock_calls == [call(42, 9), call(42, 9), *look]
+    assert output.getvalue() == b".."
 
 
 def test_no_own_reason_begins_runner_():
@@ -361,35 +540,92 @@ def _ended(pid):
 
 
 @_DARWIN
-def test_darwin_calling_process_sends_no_group_kill(tmp_path, monkeypatch, python_program):
-    killpg = os.killpg
+def test_darwin_calling_process_sends_no_group_kill(tmp_path, monkeypatch, capsys, python_program):
     sent = []
+    times = []
+    start_killer = runner_process._start_killer
+    await_killer = runner_process._await_killer
 
-    def watch(group, number):
-        sent.append(number)
-        if number == signal.SIGKILL:
-            pytest.fail("the calling process sent the group kill")
-        killpg(group, number)
+    def start():
+        times.append(monotonic())
+        return start_killer()
 
-    monkeypatch.setattr(os, "killpg", watch)
+    def ready(*arguments):
+        await_killer(*arguments)
+        times.append(monotonic())
+
+    monkeypatch.setattr(runner_process, "_start_killer", start)
+    monkeypatch.setattr(runner_process, "_await_killer", ready)
     lock = tmp_path / "live"
     lock.write_bytes(b"0")
     child, child_marker = _instructions(tmp_path, "child", lock_file=str(lock), sleep=10)
     config, marker = _instructions(tmp_path, child=str(child), sleep=10)
-    with pytest.raises(TimeoutError):
-        run_program(python_program, _arguments(config), tmp_path, b"", monotonic() + 2.0, 64)
-    assert signal.SIGKILL not in sent
+    budget = 2.0
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "killpg", lambda *arguments: sent.append(arguments))
+        with pytest.raises(TimeoutError):
+            run_program(python_program, _arguments(config), tmp_path, b"", monotonic() + budget, 64)
+    assert sent == []
+    began, ended = times
+    _measure(capsys, "Darwin killer ready", began, budget, ended=ended)
     assert child_marker.exists()
     _until(lambda: _unlocked(lock), timeout=0.5)
     _until(lambda: _group_gone(int(marker.read_text(encoding="ascii"))))
 
 
 @_DARWIN
+def test_darwin_group_is_ended_when_no_process_can_be_started(
+    tmp_path, monkeypatch, python_program
+):
+    lock = tmp_path / "live"
+    lock.write_bytes(b"0")
+    child, child_marker = _instructions(tmp_path, "child", lock_file=str(lock), sleep=10)
+    config, marker = _instructions(tmp_path, child=str(child), sleep=10)
+    exchange = runner_process._exchange
+    popen = Mock(side_effect=BlockingIOError(errno.EAGAIN, "no more processes"))
+
+    def without_starts(*arguments):
+        _until(child_marker.exists)
+        with monkeypatch.context() as patch:
+            patch.setattr(subprocess, "Popen", popen)
+            return exchange(*arguments)
+
+    monkeypatch.setattr(runner_process, "_exchange", without_starts)
+    with pytest.raises(TimeoutError):
+        run_program(python_program, _arguments(config), tmp_path, b"", monotonic() + 3.0, 64)
+    popen.assert_not_called()
+    _until(lambda: _unlocked(lock), timeout=0.5)
+    _until(lambda: _group_gone(int(marker.read_text(encoding="ascii"))))
+
+
+@_DARWIN
+def test_darwin_look_ends_the_cleanup_of_a_program_that_ended(
+    tmp_path, monkeypatch, capsys, python_program
+):
+    finish = runner_process._finish
+    cleanups = []
+
+    def timed(process, job, killer):
+        began = monotonic()
+        finish(process, job, killer)
+        cleanups.append((began, monotonic(), killer))
+
+    monkeypatch.setattr(runner_process, "_finish", timed)
+    config, _ = _instructions(tmp_path, output="ok")
+    assert run_program(
+        python_program, _arguments(config), tmp_path, b"", monotonic() + 5.0, 64
+    ) == (0, b"ok")
+    ((began, ended, killer),) = cleanups
+    _measure(capsys, "Darwin cleanup with look", began, 0, ended=ended)
+    assert killer.returncode == runner_process._GONE_AT_LOOK
+
+
+@_DARWIN
 def test_darwin_late_helper_fails_the_call_in_time(tmp_path, monkeypatch, capsys, python_program):
-    sleeper = (sys.executable, "-I", "-c", "import time; time.sleep(3)")
-    monkeypatch.setattr(runner_process, "_KILLER", sleeper)
+    sleeper = "import os, time; os.write(1, b'.'); time.sleep(3)"
+    monkeypatch.setattr(runner_process, "_KILLER", (sys.executable, "-I", "-S", "-c", sleeper))
     config, marker = _instructions(tmp_path, sleep=10)
-    budget = 1.0
+    budget = 2.0
     started = monotonic()
     with pytest.raises(OSError, match="not ended in time"):
         run_program(python_program, _arguments(config), tmp_path, b"", started + budget, 64)
@@ -407,13 +643,37 @@ def test_darwin_late_helper_fails_the_call_in_time(tmp_path, monkeypatch, capsys
     os.waitpid(leader, 0)
 
 
+_LATE_LOOK_SCRIPT = """
+import os, sys, time
+os.write(1, b".")
+sys.stdin.readline()
+os.write(1, b".")
+time.sleep(3)
+"""
+
+
+@_DARWIN
+def test_darwin_late_look_fails_the_call_in_time(tmp_path, monkeypatch, capsys, python_program):
+    killer = (sys.executable, "-I", "-S", "-c", _LATE_LOOK_SCRIPT)
+    monkeypatch.setattr(runner_process, "_KILLER", killer)
+    config, marker = _instructions(tmp_path, output="ok")
+    budget = 2.0
+    started = monotonic()
+    with pytest.raises(OSError, match="not looked for in time"):
+        run_program(python_program, _arguments(config), tmp_path, b"", started + budget, 64)
+    _measure(capsys, "late Darwin look", started, budget)
+    with pytest.raises(ChildProcessError):
+        os.waitpid(int(marker.read_text(encoding="ascii")), os.WNOHANG)
+
+
 _LATE_KILLER_SCRIPT = """
 import sys
 from time import monotonic
 
 from jevdrill.integrations import runner_process
 
-runner_process._KILLER = (sys.executable, "-I", "-c", "import time; time.sleep(3)")
+sleeper = "import os, time; os.write(1, b'.'); time.sleep(3)"
+runner_process._KILLER = (sys.executable, "-I", "-S", "-c", sleeper)
 program, folder, budget, *arguments = sys.argv[1:]
 try:
     runner_process.run_program(program, arguments, folder, b"", monotonic() + float(budget), 64)
@@ -426,7 +686,7 @@ sys.exit(1)
 @_DARWIN
 def test_darwin_process_ends_after_a_late_helper(tmp_path, capsys, python_program):
     config, marker = _instructions(tmp_path, sleep=10)
-    budget = 1.0
+    budget = 2.0
     command = [sys.executable, "-I", "-B", "-c", _LATE_KILLER_SCRIPT]
     started = monotonic()
     try:
@@ -646,7 +906,8 @@ def test_fixed_environment(tmp_path, monkeypatch, capsys, python_program):
     )
     _measure(capsys, "environment", started, budget)
     assert status == 0
-    assert popen.call_args.kwargs["env"] == expected
+    assert popen.call_count == (2 if sys.platform == "darwin" else 1)
+    assert all(start.kwargs["env"] == expected for start in popen.call_args_list)
     observed = json.loads(output)
     assert {name: observed[name] for name in names if name in observed} == expected
     assert "UNRELATED_CALL_VARIABLE" not in observed
@@ -709,7 +970,7 @@ def _watch_start(monkeypatch, before_start=lambda: None):
     started = Queue()
 
     def spawn(*args, **kwargs):
-        if kwargs["stdin"] is not subprocess.PIPE:
+        if args[0][: len(runner_process._KILLER)] == [*runner_process._KILLER]:
             return popen(*args, **kwargs)  # The Darwin killer, not the program.
         before_start()
         process = popen(*args, **kwargs)
