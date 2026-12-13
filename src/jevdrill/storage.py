@@ -30,9 +30,11 @@ def _open_private(path: str, flags: int) -> int:
 
 class SQLiteStorage:
     def __init__(self, path: Path, deadline: float | None = None) -> None:
-        self.path = path
         self.deadline = deadline
         self._remaining()
+        # Resolved once, so that everything beside the store stands beside the file itself,
+        # also when the path given is a link. A part that does not exist is kept as given.
+        self.path = Path(os.path.realpath(path, strict=os.path.ALLOW_MISSING))
         try:
             os.close(os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600))
         except OSError:
