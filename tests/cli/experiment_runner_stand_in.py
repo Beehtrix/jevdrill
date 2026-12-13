@@ -30,6 +30,20 @@ def main() -> int:
                 stdin=subprocess.DEVNULL,
                 close_fds=True,
             )
+        if "leaving_child" in instructions:
+            leave = (
+                {"creationflags": subprocess.CREATE_BREAKAWAY_FROM_JOB}
+                if sys.platform == "win32"
+                else {"start_new_session": True}
+            )
+            subprocess.Popen(
+                [sys.executable, "-I", "-S", "-B", __file__, instructions["leaving_child"]],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+                **leave,
+            )
         if "read_count" in instructions:
             count = len(sys.stdin.buffer.read())
             Path(instructions["read_count"]).write_text(str(count), encoding="ascii")
