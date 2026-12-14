@@ -33,6 +33,17 @@ class StoreHasSecondName(sqlite3.OperationalError):
     """The store is a regular file with more than one hard-link name, so it is not opened."""
 
 
+class StoreLogBesideLink(sqlite3.OperationalError):
+    """The store is given by a link beside which a log of its own stands, so it is not opened."""
+
+
+def _same_file(one: str, other: str) -> bool:
+    try:
+        return os.path.samefile(one, other)
+    except OSError:
+        return False
+
+
 class SQLiteStorage:
     def __init__(self, path: Path, deadline: float | None = None) -> None:
         self.deadline = deadline
@@ -40,6 +51,14 @@ class SQLiteStorage:
         # Resolved once, so that everything beside the store stands beside the file itself,
         # also when the path given is a link. A part that does not exist is kept as given.
         self.path = Path(os.path.realpath(path, strict=os.path.ALLOW_MISSING))
+        # A path whose last part is no link names the same entry of the same folder as its real
+        # path: there is no second place for a log, and a look there can meet SQLite while it
+        # removes or makes its own log.
+        if os.path.islink(path):
+            for ending in ("-wal", "-journal"):
+                log = os.fspath(path) + ending
+                if os.path.lexists(log) and not _same_file(log, os.fspath(self.path) + ending):
+                    raise StoreLogBesideLink("a log stands beside the link given for the store")
         try:
             os.close(os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600))
         except OSError:

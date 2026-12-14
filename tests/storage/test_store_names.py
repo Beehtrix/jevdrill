@@ -1,7 +1,7 @@
 """The names of one store file.
 
 Opened through a symbolic link, a store keeps its material beside the real file. A store file
-with a second hard-link name is not opened.
+with a second hard-link name is not opened, and neither is a link beside which a log stands.
 """
 
 import os
@@ -50,6 +50,18 @@ def _material_beside(path):
         raise error
 
     return [Path(parent, name) for parent, _, names in os.walk(top, onerror=fail) for name in names]
+
+
+def _fail_to_compare_logs(monkeypatch):
+    """Compare as if SQLite removed its log between two looks at it."""
+    samefile = os.path.samefile
+
+    def compare(one, other):
+        if any(os.fspath(name).endswith(("-wal", "-journal")) for name in (one, other)):
+            raise FileNotFoundError("synthetic removed log")
+        return samefile(one, other)
+
+    monkeypatch.setattr(os.path, "samefile", compare)
 
 
 def _stage(store):
@@ -160,3 +172,54 @@ def test_a_folder_is_not_refused_as_a_second_name(tmp_path):
     with pytest.raises(sqlite3.OperationalError) as failed:
         SQLiteStorage(folder)
     assert not isinstance(failed.value, StoreHasSecondName)
+
+
+def test_a_log_beside_a_link_is_refused(tmp_path, monkeypatch):
+    from jevdrill.storage import StoreLogBesideLink
+
+    real = tmp_path / "real" / "route.db"
+    real.parent.mkdir()
+    SQLiteStorage(real)
+    link = _link_in_another_folder(tmp_path, real)
+    opened = []
+    connect = sqlite3.connect
+
+    def watch(database, *args, **options):
+        opened.append(database)
+        return connect(database, *args, **options)
+
+    for ending in ("-wal", "-journal"):
+        log = link.with_name(link.name + ending)
+        log.write_bytes(b"synthetic")
+        with monkeypatch.context() as patch:
+            patch.setattr(sqlite3, "connect", watch)
+            with pytest.raises(StoreLogBesideLink) as refused:
+                SQLiteStorage(link)
+        assert link.name not in str(refused.value)
+        assert opened == []
+        SQLiteStorage(real)
+        assert log.read_bytes() == b"synthetic"
+        log.unlink()
+        SQLiteStorage(link)
+
+
+def test_a_log_beside_the_store_itself_is_not_refused(tmp_path, monkeypatch):
+    path = tmp_path / "route.db"
+    SQLiteStorage(path)
+    path.with_name("route.db-wal").write_bytes(b"synthetic")
+    _fail_to_compare_logs(monkeypatch)
+    SQLiteStorage(path)
+
+
+def test_a_log_seen_through_a_linked_folder_is_not_refused(tmp_path, monkeypatch):
+    path = tmp_path / "real" / "route.db"
+    path.parent.mkdir()
+    SQLiteStorage(path)
+    folder = tmp_path / "linked"
+    try:
+        folder.symlink_to(path.parent, target_is_directory=True)
+    except OSError as error:
+        pytest.skip(f"no symbolic link to a folder can be made here: {error}")
+    path.with_name("route.db-wal").write_bytes(b"synthetic")
+    _fail_to_compare_logs(monkeypatch)
+    SQLiteStorage(folder / "route.db")
