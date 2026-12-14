@@ -91,7 +91,9 @@ roadmap_sha256: 8f79dc466dfba89cb6578e7ef9aad643ce4e0394a5bdada9b79582d7394a04a5
 > changed by the pull request that adds this clause, read by two seats; the
 > lane index's line for SL-25, SL-25's item and three sentences of SL-24's
 > item were added or changed by the pull request that adds this clause, read
-> by three seats.
+> by three seats; the lane index's lines for SL-26 to SL-28, their items, one
+> sentence of SL-21's item and six items under "This plan may not claim" were
+> added by the pull request that adds this clause, read by two seats.
 > This is a reviewed plan. It verifies no criterion.
 
 ## Context
@@ -496,6 +498,9 @@ means SL-4a, SL-4b, SL-4c and SL-4d.
 - SL-23 — A page on what is any host's and what is JEV Drill's own (on `main`, by the pull request that adds these words; its text approved by the owner before it was pushed); Depends on: SL-22, the owner's approval; Blocks: (none); Parallel-safe: no
 - SL-24 — The readiness check's `docker info` timed in the runtime job before the proof (on `main`, by the pull request that adds these words; not yet run); Depends on: SL-10; Blocks: (none); Parallel-safe: no
 - SL-25 — A reason of its own for a readiness check whose `docker info` ran out of time (on `main`, by the pull request that adds these words; its identifier and its paragraph approved by the owner before either was on a branch); Depends on: SL-11, SL-24, the owner's approval; Blocks: (none); Parallel-safe: no
+- SL-26 — Duplicate unit tests taken out, and three test fixtures narrowed (on `main`, Consiliency/jevdrill#286); Depends on: (none); Blocks: (none); Parallel-safe: no
+- SL-27 — The command `experiment-run`, which runs a comparison through a runner that the host supplies, and its page (on `main`, Consiliency/jevdrill#290, #291, #295, #296 and #297; its scope approved by the owner before it was designed); Depends on: SL-17, SL-18, SL-19, SL-21, the owner's approval; Blocks: (none); Parallel-safe: no
+- SL-28 — Two corrections of SL-21's page, on where a provider is called (on `main`, Consiliency/jevdrill#287 and #289); Depends on: SL-21, SL-22, SL-23; Blocks: (none); Parallel-safe: no
 
 ## Lanes
 
@@ -1415,7 +1420,10 @@ means SL-4a, SL-4b, SL-4c and SL-4d.
   retention period for experiment rows; a command that runs a comparison; a
   signature on any record; a way to set `host_accepted`. The page says that
   `main` has none of them. Of `host_accepted` it says that no command sets
-  it and that a proposal with it true is refused, and no more.
+  it and that a proposal with it true is refused, and no more. Since SL-27
+  `main` has a command that runs a comparison: `experiment-run` does so
+  through a runner that the host supplies, and the two commands of the page
+  still run none (SL-27's item).
 - **No test reads the page,** and no count of any workflow moved. At this
   pull request a script found each link, each test name, each path and each
   function name of the page in the tree, and the four printed bodies equal
@@ -1583,6 +1591,113 @@ means SL-4a, SL-4b, SL-4c and SL-4d.
   answer that is JSON but not of the shape the check reads is a matter of
   its own, Consiliency/jevdrill#200; this item does not change it.
 
+### SL-26 — Duplicate unit tests taken out
+
+- **On `main`:** Consiliency/jevdrill#286. **Owned files:** seven, all under
+  `tests/`. No product code, verifier, workflow or page changed.
+- **Delivered:** three tests removed: a route through the command line, whose
+  look at standard error is now in the test of the five outcomes; and two that
+  ran the generation check and the glossary check, which the contract workflow
+  still runs as steps of its own. Nine cases of one HOST reducer test removed;
+  the test of invalid receipts now looks for their errors. Three fixtures
+  build less. By a count of the source, each platform has 10 cases fewer in
+  the unit workflow, 2 in the contract workflow and 2 in the ROUTE workflow.
+- **Not shown:** any time saved. No case of this plan's tables was removed.
+
+### SL-27 — `experiment-run`, the command that reaches a runner
+
+- **On `main`:** Consiliency/jevdrill#290, #291, #295, #296 and #297.
+- **Owned files:** `src/jevdrill/integrations/account_file.py`,
+  `src/jevdrill/integrations/runner_process.py`,
+  `src/jevdrill/application.py`, `src/jevdrill/cli.py`; the contract sources,
+  the schemas and the package generated from them; the tests named below,
+  with their stand-in, vectors and two lists of digests;
+  `docs/experiment-run-interfaces.md`; and sentences of `README.md`, of five
+  other pages and of two docstrings under `tests/`.
+- **Why:** until this item `main` had no command that runs a comparison
+  (SL-20's and SL-21's items).
+- **Delivered, by pull request:**
+  - Consiliency/jevdrill#290: a checked read of one JSON file in the account's
+    own data folder, with a deadline.
+  - Consiliency/jevdrill#291: a call of an external program, bounded in time
+    and output, that ends the program's process group or Windows job.
+  - Consiliency/jevdrill#295: five contract layouts with their schemas, 25
+    vectors, and a list of the digests of six schemas under a version number.
+  - Consiliency/jevdrill#296: the command. It also moved the macOS kill into a
+    helper process that is started before the program.
+  - Consiliency/jevdrill#297: the command's page, one section on SL-21's page,
+    and sentences elsewhere changed to agree with it. No line of code.
+- **What the command does:** it takes one comparison stored with `experiment`
+  and does one of four things. `start` admits a run, if none is stored, and
+  asks the runner to begin it; `check` takes the next step; `stop` asks for a
+  cancel; `show` answers the stored record and asks the runner nothing. For
+  the first three the store, the runner's program, the permission and the
+  settings come from one local file in the account's own folder, which no
+  option and no field of a request names. The runner is started as a process
+  of its own for each step. The budget is the one of every command, at most
+  5000 ms; to end the runner's processes the command can wait up to 500 ms
+  more after a call. It exits 0, 2 or 4, but for what its page lists.
+- **What it does not do:** it brings no runner: whoever runs the host supplies
+  one, and without one a first `start` is refused. It does not wait for a
+  comparison to finish. It does not check that what a runner declares or
+  reports is true. On Windows it does not check who can write the local file,
+  the program or the store. `experiment` and `experiment-execution` still
+  reach no runner.
+- **The tests:** `tests/integrations/test_account_file.py`,
+  `tests/experiments/test_runner_process.py` and four files
+  `tests/cli/test_experiment_run*.py`, run by the unit workflow on the three
+  platforms; `tests/contracts/test_experiment_run_version.py`,
+  `tests/contracts/test_runner_process_confinement.py`, the new vectors and
+  SL-19's list, run by the contract workflow on the same three. The runner in
+  them is a stand-in program. Six cases write the local file in its real place
+  and run only in GitHub Actions. Six cases of the macOS helper run only on
+  macOS, with a real program; others of it use stand-ins. Some cases on file
+  modes and links do not run on Windows. No case is bound to a clause.
+- **The counts that moved,** by a count of the source and not by a run, on
+  each platform, skipped cases included: the unit workflow by 36, 27 and 488
+  cases with Consiliency/jevdrill#290, #291 and #296; the contract workflow by
+  33 and 2 with Consiliency/jevdrill#295 and #296. No verifier changed, and
+  none of the three workflows that run only when dispatched collects a file
+  this item adds.
+- **Approved by the owner:** the command's scope, shown as one text and
+  approved on 2026-12-11, before anything of the command was designed. The
+  approval covered the design, the building and the merge within that scope.
+  And four changes of `docs/sanitization-contract.md`, shown and approved on
+  2026-12-13 before they were merged; they are commit `24c143b67`.
+- **Earlier items:** some of their sentences were so at their own pull
+  requests and are not so of `main` since this item. Each is left as
+  written. SL-20's item says that `main` has no command that runs a
+  comparison. SL-21's says that the installed command attaches no authority
+  and no runner; that is still so for the two commands of its page. SL-23's
+  says that what runs a comparison is not a command, and that `src/` holds
+  one runner. The counts in SL-18's and SL-19's items are those of their
+  pull requests: the fixture file now has 76 rows and the list of digests 13
+  schemas. The sha256 in SL-22's and SL-23's items are of the two pages as
+  added; since then only lines of the first part of each page changed, with
+  Consiliency/jevdrill#287 and #297.
+- **Not shown:** a real runner: no test uses one, and none reaches an outside
+  AI service, the network or money. That a host can run a comparison, or sends
+  this command. What the pages mark "read in the code" is held by no test. No
+  test shows what the command's page says of a run canceled because two calls
+  overlap, of one store opened by two names, or of a program that outlives the
+  kill in a gap on macOS. No test reads a page. Three faults were read in the
+  code before the last of the five pull requests merged, and a fourth after
+  it: Consiliency/jevdrill#292, #293, #294 and #298. None was run, none is
+  mended by this item, and all four were open when it was written.
+
+### SL-28 — Where a provider is called, corrected on SL-21's page
+
+- **On `main`:** Consiliency/jevdrill#287 and #289. **Owned files:**
+  `docs/experiment-host-interfaces.md`, and in two other pages the name of one
+  of its headings.
+- **Delivered:** the page said that a provider is called only where a Python
+  program builds an `Application` with a runner. It now says where a runner
+  is attached, that `route`, `discover` and `DevelopmentJudge` can reach a
+  provider too, and which three parameters of `Application` are meant
+  (Consiliency/jevdrill#282). No code or test changed. The two other pages
+  are SL-22's and SL-23's; in each only the first part changed.
+- **Not shown:** that any of these calls was made. No test reads the page.
+
 ## Verification
 
 Runs on `main` today (the second line with the pinned compiler that
@@ -1703,6 +1818,16 @@ never committed.
 - That a host has agreed to build anything, or will.
 - That a general host capability would meet `specs/phase-plans-v1.md:286`.
 - That SL-20's stand-in shows a comparison can be run by command.
+- That SL-26 to SL-28 cover a clause of any criterion or move the verdict.
+- That JEV Drill brings a runner for `experiment-run`, or that a real one has
+  been used with it.
+- That a host sends `experiment-run`, or that the host integration now carries
+  a comparison path.
+- That the permission in `experiment-run`'s local file is a study authority,
+  or shows who gave it.
+- That what a runner declares or reports to `experiment-run` is true: its
+  isolation, its top cost, its measurements and its checks.
+- That a statement the pages mark "read in the code" is tested.
 
 ## Attached backlog
 
