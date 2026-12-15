@@ -38,7 +38,7 @@ stdout. Use `--storage PATH` and the host's spawn-inclusive
 interpreter with `-m jevdrill.cli`, following the existing unsigned-launcher
 configuration; it does not change security policy.
 
-The store that `--storage` names is opened by its real path, with every link in the path followed. It is not opened, and the command exits 4, when the store file has a second hard-link name, or when a file of SQLite stands beside a symbolic link that was given for it. A store that an earlier version used through a link can have kept material left beside that link, which a deletion then does not remove. `docs/experiment-run-interfaces.md`, "One name for the store", names the tests and says what is checked, what is left behind and what to do.
+The store that `--storage` names is opened by its real path, with every link in the path followed. It is not opened, and the command exits 4, when the store file has a second hard-link name, or when a separate SQLite log stands beside the symbolic link given for it. A store that an earlier version used through a link can have kept material left beside that link, which a deletion then does not remove. Before trying another name or removing a link, follow [the precautions for a refused store](experiment-run-interfaces.md#before-reopening-a-refused-store).
 
 Request privacy and provider authority apply before each built-in or injected discovery adapter call.
 
