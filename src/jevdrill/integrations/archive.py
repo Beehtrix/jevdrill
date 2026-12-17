@@ -70,7 +70,9 @@ def maintenance_lock(
     path: Path, *, acquired_fd: Callable[[int], None] | None = None
 ) -> Iterator[bool]:
     """OS-owned custody survives time changes and releases when the worker exits."""
-    with path.open("a+b") as stream:
+    # Unbuffered: a refused first write must not stay pending in a buffer that
+    # a later close() or context exit retries and raises again.
+    with path.open("a+b", buffering=0) as stream:
         if stream.seek(0, os.SEEK_END) == 0:
             try:
                 stream.write(b"0")
