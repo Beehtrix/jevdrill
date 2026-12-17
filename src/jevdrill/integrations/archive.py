@@ -72,8 +72,12 @@ def maintenance_lock(
     """OS-owned custody survives time changes and releases when the worker exits."""
     with path.open("a+b") as stream:
         if stream.seek(0, os.SEEK_END) == 0:
-            stream.write(b"0")
-            stream.flush()
+            try:
+                stream.write(b"0")
+                stream.flush()
+            except OSError:
+                yield False
+                return
         stream.seek(0)
         try:
             if sys.platform == "win32":
